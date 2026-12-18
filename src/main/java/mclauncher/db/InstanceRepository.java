@@ -17,6 +17,15 @@ public interface InstanceRepository {
     /** Crea o actualiza. Copia al almacenamiento los archivos con pendingSource. */
     void save(Instance instance) throws IOException;
 
+    /**
+     * Igual, avisando cuando cada archivo nuevo (PackFile con pendingSource) ya está guardado, para mostrar el progreso.
+     */
+    default void save(Instance instance, java.util.function.Consumer<PackFile> saved) throws IOException {
+        java.util.List<PackFile> pending = instance.files.stream().filter(f -> f.pendingSource != null).toList();
+        save(instance);
+        if (saved != null) pending.forEach(saved);
+    }
+
     void delete(String id) throws IOException;
 
     /** Archivo local de un PackFile de origen LOCAL. */

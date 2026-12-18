@@ -125,8 +125,12 @@ public final class StreamSession {
         writeRecord(base, r);
         register(base);
 
+        // Antes de cada partida: los archivos del pack como deben estar y, en las carpetas limpias,
+        // fuera lo que no sea del pack (configs cambiadas, archivos añadidos...).
+        PackSync.sync(inst, base, repo, l);
         // "Carpetas limpias": lo que el jugador tenga en mods/ etc. se aparta durante la partida.
         moveOutStrays(inst, base, l);
+        PackSync.pruneBackups(base, 3);
 
         // Descarga a la caché cifrada lo que falte.
         List<Downloads.Task> downloads = new ArrayList<>();
@@ -230,7 +234,7 @@ public final class StreamSession {
         Path backup = PackSync.metaDir(base).resolve("backup")
                 .resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")));
         int[] moved = {0};
-        for (String folder : inst.cleanFolders) {
+        for (String folder : CleanFolders.resolve(inst, base)) {
             String rel = PackFile.normalizePath(folder);
             if (rel == null || !STREAMED.contains(rel.toLowerCase(Locale.ROOT))) continue;
             Path dir = base.resolve(rel).normalize();

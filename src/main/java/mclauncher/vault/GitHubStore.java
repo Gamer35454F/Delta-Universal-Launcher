@@ -88,6 +88,8 @@ public final class GitHubStore implements VaultStore {
     private String rawRef() {
         String sha = pinnedSha;
         if (sha != null && System.currentTimeMillis() - pinnedAt < 20_000) return sha;
+        sha = head();
+        if (sha != null) return sha;
         try {
             GitHubApi.Response r = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), null, null);
             if (r.status() == 200) {
@@ -102,6 +104,32 @@ public final class GitHubStore implements VaultStore {
             // sin la API (límite de peticiones o sin red): se lee de la rama
         }
         return enc(cfg.branch);
+    }
+
+    /**
+     * Último commit de la rama, preguntado como lo hace git (info/refs): no gasta el límite de la API de GitHub
+     * (60 consultas por hora sin token) y no tiene caché, así que se puede mirar cada pocos segundos.
+     */
+    @Override public String head() {
+        try {
+            GitHubApi.Response r = GitHubApi.get(cfg.webBase + "/" + cfg.owner + "/" + cfg.repo + ".git/info/refs?service=git-upload-pack");
+            if (r.status() != 200) return null;
+            String want = " refs/heads/" + cfg.branch;
+            for (String line : new String(r.body(), StandardCharsets.ISO_8859_1).split("\n")) {
+                int nul = line.indexOf(0);
+                if (nul >= 0) line = line.substring(0, nul);
+                if (!line.endsWith(want)) continue;
+                String sha = line.substring(0, line.length() - want.length());
+                sha = sha.length() > 4 ? sha.substring(sha.length() - (sha.length() - 4 >= 64 ? 64 : 40)) : "";
+                if (!sha.matches("[0-9a-f]{40}|[0-9a-f]{64}")) return null;
+                pinnedSha = sha;
+                pinnedAt = System.currentTimeMillis();
+                return sha;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // sin red: no se sabe
+        }
+        return null;
     }
 
     @Override public List<String> list(String prefix) throws IOException {
@@ -120,6 +148,11 @@ public final class GitHubStore implements VaultStore {
     }
 
     @Override public void commit(Map<String, byte[]> puts, Collection<String> deletes, String message) throws IOException {
+        commit(puts, deletes, message, null);
+    }
+
+    @Override public void commit(Map<String, byte[]> puts, Collection<String> deletes, String message,
+                                 java.util.function.Consumer<String> uploaded) throws IOException {
         String t = token.get();
         if (t == null) throw new IOException("Hace falta iniciar sesión como administrador.");
         GitHubApi.Response ref = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), t, null);
@@ -142,6 +175,7 @@ public final class GitHubStore implements VaultStore {
             GitHubApi.Response b = GitHubApi.send("POST", api("/git/blobs"), t, blob);
             if (b.status() != 201) throw GitHubApi.error("No se pudo subir un archivo", b);
             tree.add(entry(repoPath(e.getKey()), GitHubApi.obj(b.json()).get("sha").getAsString()));
+            if (uploaded != null) uploaded.accept(e.getKey());
         }
         for (String d : deletes) tree.add(entry(repoPath(d), null));
 

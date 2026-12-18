@@ -18,9 +18,10 @@ public class Instance {
     public String extraJvmArgs = "";
     /**
      * Carpetas que se dejan exactamente como el pack: lo que sobre se mueve a la copia de
-     * seguridad (.launcher/backup). Por defecto solo "mods", para no mezclar mods del jugador.
+     * seguridad (.launcher/backup), al instalar y al empezar cada partida. "*" = todas menos
+     * mundos, capturas y registros (ver CleanFolders). Por defecto, todas.
      */
-    public List<String> cleanFolders = new ArrayList<>(List.of("mods"));
+    public List<String> cleanFolders = new ArrayList<>(List.of("*"));
     public List<PackFile> files = new ArrayList<>();
     /** Archivo del icono dentro de la carpeta icons/ (null = icono generado). */
     public String icon;

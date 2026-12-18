@@ -114,6 +114,9 @@ public final class Vault {
         this.accounts = accounts;
     }
 
+    /** Último commit del almacén (para mirar cambios sin descargar), o null si no se sabe. */
+    public String head() { return store.head(); }
+
     public static Vault open(VaultStore store) throws IOException {
         return new Vault(store, readAccounts(store));
     }
@@ -379,6 +382,12 @@ public final class Vault {
      * administrador guardó a la vez, se repite sobre lo nuevo.
      */
     public Manifest edit(Unlocked u, Consumer<Manifest> change, Map<String, byte[]> blobs, String message) throws IOException {
+        return edit(u, change, blobs, message, null);
+    }
+
+    /** @param uploaded se llama con el id de cada archivo ya subido (para mostrar el progreso) */
+    public Manifest edit(Unlocked u, Consumer<Manifest> change, Map<String, byte[]> blobs, String message,
+                         Consumer<String> uploaded) throws IOException {
         requireAdmin(u);
         for (int attempt = 1; ; attempt++) {
             reload();
@@ -402,7 +411,9 @@ public final class Vault {
                 puts.put(MANIFEST, encryptManifest(u.key(), u.keyVersion(), m));
                 List<String> deletes = new ArrayList<>();
                 for (String e : existing) if (!used.contains(e)) deletes.add(e);
-                store.commit(puts, deletes, message);
+                store.commit(puts, deletes, message, uploaded == null ? null : p -> {
+                    if (p.startsWith(FILES) && p.endsWith(".bin")) uploaded.accept(p.substring(FILES.length(), p.length() - 4));
+                });
                 return m;
             } catch (VaultStore.ConflictException e) {
                 if (attempt >= 4) throw new IOException("Otro administrador está guardando a la vez. Vuelve a intentarlo.", e);
@@ -421,6 +432,8 @@ public final class Vault {
         for (Instance orig : source) {
             l.status("Cifrando " + orig.name + " (" + (++n) + "/" + source.size() + ")...");
             Instance inst = Json.GSON.fromJson(Json.GSON.toJson(orig), Instance.class);
+            // En este PC se guardaba el usuario de Windows: en GitHub va la cuenta que sube.
+            for (PackFile f : inst.files) if (f.addedBy != null) f.addedBy = u.username();
             for (int i = 0; i < inst.files.size(); i++) {
                 PackFile f = inst.files.get(i);
                 if (f.source != PackFile.Source.LOCAL) continue;

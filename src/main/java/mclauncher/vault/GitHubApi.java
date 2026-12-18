@@ -50,7 +50,41 @@ final class GitHubApi {
                 : HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8);
         if (body != null) b.header("Content-Type", "application/json");
         b.method(method, pub);
-        return execute(b.build(), url);
+        HttpRequest req = b.build();
+        // Límite secundario de GitHub (muchas escrituras seguidas, p. ej. al subir muchos archivos): se espera y se repite.
+        for (int attempt = 1; ; attempt++) {
+            HttpResponse<byte[]> res = raw(req, url);
+            int s = res.statusCode();
+            long wait = -1;
+            if (token != null && (s == 403 || s == 429) && attempt <= 4) {
+                String text = new String(res.body(), StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
+                long retryAfter = res.headers().firstValueAsLong("retry-after").orElse(-1);
+                if (retryAfter >= 0) wait = retryAfter;
+                else if (text.contains("secondary rate limit")) wait = 30L * attempt;
+            }
+            if (wait < 0 || wait > 300) return new Response(s, res.body());
+            sleep(Math.max(1, wait) * 1000);
+        }
+    }
+
+    private static void sleep(long ms) throws IOException {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Cancelado");
+        }
+    }
+
+    private static HttpResponse<byte[]> raw(HttpRequest req, String url) throws IOException {
+        try {
+            return CLIENT.send(req, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Cancelado");
+        } catch (IOException e) {
+            throw new IOException("Sin conexión con GitHub (" + URI.create(url).getHost() + "): " + e.getMessage(), e);
+        }
     }
 
     /** POST de formulario (inicio de sesión por código de dispositivo). */

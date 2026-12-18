@@ -122,7 +122,7 @@ public final class PackSync {
         }
 
         // Carpetas "limpias": lo que no sea del pack (p. ej. mods del jugador) va a la copia de seguridad.
-        for (String folder : inst.cleanFolders) {
+        for (String folder : CleanFolders.resolve(inst, base)) {
             String relFolder = PackFile.normalizePath(folder);
             if (relFolder == null) continue;
             if (StreamSession.STREAMED.contains(relFolder.toLowerCase(Locale.ROOT))) continue; // se hace al empezar la sesión
@@ -151,6 +151,23 @@ public final class PackSync {
         l.log("Archivos: " + (copies.size() + downloads.size()) + " actualizados, " + unchanged + " sin cambios, "
                 + removed + " retirados.");
         if (backedUp[0] > 0) l.log("Se guardaron " + backedUp[0] + " archivos en " + backup);
+    }
+
+    /** Deja solo las copias de seguridad más recientes (con todas las carpetas limpias se crea una por partida). */
+    static void pruneBackups(Path base, int keep) {
+        Path dir = metaDir(base).resolve("backup");
+        if (!Files.isDirectory(dir)) return;
+        try (Stream<Path> s = Files.list(dir)) {
+            List<Path> all = s.filter(Files::isDirectory).sorted().toList();
+            for (int i = 0; i < all.size() - keep; i++) deleteTree(all.get(i));
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void deleteTree(Path p) throws IOException {
+        try (Stream<Path> w = Files.walk(p)) {
+            for (Path x : w.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(x);
+        }
     }
 
     /**

@@ -101,6 +101,11 @@ final class InstanceFilesPage extends JPanel {
     private final JButton uploadBtn = Theme.primary("Subir archivo(s)");
     private final JPanel tabsBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
     private final JLabel statusLabel = new JLabel(" ");
+    private final javax.swing.JProgressBar uploadBar = new javax.swing.JProgressBar();
+    /** Operaciones en marcha (subidas y guardados): mientras haya alguna no se recarga desde GitHub. */
+    private final java.util.concurrent.atomic.AtomicInteger working = new java.util.concurrent.atomic.AtomicInteger();
+    /** Al arrastrar archivos encima: carpeta donde se subirán (null = no se está arrastrando). */
+    private String dropWhere;
 
     // lista (mods, resource packs, shaders)
     private final CardLayout bodyCards = new CardLayout();
@@ -132,6 +137,7 @@ final class InstanceFilesPage extends JPanel {
         body.add(buildListView(), "list");
         body.add(buildTreeView(), "tree");
         add(body, BorderLayout.CENTER);
+        installDrop();
     }
 
     void open(Instance instance) {
@@ -260,7 +266,20 @@ final class InstanceFilesPage extends JPanel {
         tabsRow.add(tabsBar, BorderLayout.WEST);
         statusLabel.setForeground(Theme.MUTED);
         Ui.style(statusLabel, "font: -1");
-        tabsRow.add(statusLabel, BorderLayout.EAST);
+        uploadBar.setStringPainted(true);
+        uploadBar.setVisible(false);
+        uploadBar.setPreferredSize(new Dimension(210, 20));
+        // Relleno blanco con texto negro encima; fondo oscuro con texto claro.
+        uploadBar.setUI(new com.formdev.flatlaf.ui.FlatProgressBarUI() {
+            @Override protected Color getSelectionForeground() { return Color.BLACK; }          // texto sobre el relleno
+            @Override protected Color getSelectionBackground() { return new Color(0xE6E6EA); } // texto sobre el fondo
+        });
+        Ui.style(uploadBar, "font: -1 bold; foreground: #E6E6EA; background: #26262B; arc: 999");
+        JPanel statusBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 2));
+        statusBox.setOpaque(false);
+        statusBox.add(statusLabel);
+        statusBox.add(uploadBar);
+        tabsRow.add(statusBox, BorderLayout.EAST);
 
         for (JComponent c : new JComponent[]{back, top, tabsRow}) c.setAlignmentX(LEFT_ALIGNMENT);
         header.add(back);
@@ -1107,38 +1126,169 @@ final class InstanceFilesPage extends JPanel {
         addLocal(chosen.stream().map(Path::toFile).toList(), folder);
     }
 
-    /** Agrega archivos (y carpetas, con su contenido) del disco en la carpeta indicada ("mods/", "config/x/"...). */
+    /** Archivos por tanda: cada tanda es un guardado (un commit en GitHub) y la página se actualiza tras cada una. */
+    private static final int BATCH_FILES = 5;
+    private static final long BATCH_BYTES = 20L * 1024 * 1024;
+
+    /**
+     * Agrega archivos (y carpetas, con su contenido) del disco en la carpeta indicada ("mods/", "config/x/"...).
+     * Se suben por tandas: la barra cuenta archivo a archivo (0/N) y la lista se actualiza tras cada tanda.
+     * Solo la última tanda sube la versión del pack, para que a los jugadores no les salga «Actualizar» a medias.
+     */
     private void addLocal(List<File> chosen, String folder) {
-        run("Subiendo " + chosen.size() + (chosen.size() == 1 ? " elemento..." : " elementos..."), true, () -> {
-            List<PackFile> added = new ArrayList<>();
-            for (File file : chosen) {
-                Path src = file.toPath();
-                if (Files.isDirectory(src)) {
-                    try (Stream<Path> walk = Files.walk(src)) {
-                        for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
-                            String rel = src.getFileName() + "/" + src.relativize(p).toString().replace('\\', '/');
-                            added.add(localEntry(p, folder + rel));
+        if (inst == null || !repo.isEditable() || chosen.isEmpty()) return;
+        Instance target = inst;
+        working.incrementAndGet();
+        setStatus("Preparando archivos...");
+        io.submit(() -> {
+            int[] done = {0};
+            int total = 0;
+            boolean bumped = false, savedAny = false;
+            try {
+                List<Path> sources = new ArrayList<>();
+                List<String> dests = new ArrayList<>();
+                for (File file : chosen) {
+                    Path src = file.toPath();
+                    if (Files.isDirectory(src)) {
+                        try (Stream<Path> walk = Files.walk(src)) {
+                            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
+                                sources.add(p);
+                                dests.add(folder + src.getFileName() + "/" + src.relativize(p).toString().replace('\\', '/'));
+                            }
                         }
+                    } else if (Files.isRegularFile(src)) {
+                        sources.add(src);
+                        dests.add(folder + src.getFileName());
                     }
-                } else if (Files.isRegularFile(src)) {
-                    added.add(localEntry(src, folder + src.getFileName()));
                 }
-            }
-            for (PackFile f : added) {
-                if (f.category().isList()) FileMetadata.read(f, f.pendingSource);
-            }
-            List<PackFile> lists = added.stream().filter(f -> f.category().isList()).toList();
-            if (!lists.isEmpty()) {
-                try {
-                    Modrinth.identify(lists);
-                } catch (IOException ignored) {
-                    // sin conexión: se completa más tarde
+                total = sources.size();
+                if (total == 0) {
+                    SwingUtilities.invokeLater(() -> setStatus("No hay archivos que subir"));
+                    return;
                 }
-                for (PackFile f : lists) f.metaChecked = true;
+                List<PackFile> added = new ArrayList<>();
+                for (int i = 0; i < total; i++) {
+                    showProgress("Preparando", i, total);
+                    PackFile f = localEntry(sources.get(i), dests.get(i));
+                    if (f.category().isList()) FileMetadata.read(f, f.pendingSource);
+                    added.add(f);
+                }
+                List<PackFile> lists = added.stream().filter(f -> f.category().isList()).toList();
+                if (!lists.isEmpty()) {
+                    showProgress("Buscando en Modrinth", 0, total);
+                    try {
+                        Modrinth.identify(lists);
+                    } catch (IOException ignored) {
+                        // sin conexión: se completa más tarde
+                    }
+                    for (PackFile f : lists) f.metaChecked = true;
+                }
+
+                List<List<PackFile>> batches = new ArrayList<>();
+                List<PackFile> cur = new ArrayList<>();
+                long bytes = 0;
+                for (PackFile f : added) {
+                    if (!cur.isEmpty() && (cur.size() >= BATCH_FILES || bytes + f.size > BATCH_BYTES)) {
+                        batches.add(cur);
+                        cur = new ArrayList<>();
+                        bytes = 0;
+                    }
+                    cur.add(f);
+                    bytes += f.size;
+                }
+                batches.add(cur);
+
+                int all = total;
+                showProgress("Subiendo", 0, all);
+                for (int b = 0; b < batches.size(); b++) {
+                    List<PackFile> batch = batches.get(b);
+                    boolean last = b == batches.size() - 1;
+                    List<PackFile> before;
+                    synchronized (target) {
+                        before = new ArrayList<>(target.files);
+                    }
+                    putAll(target, batch);
+                    if (last) {
+                        target.packVersion++;
+                        bumped = true;
+                    }
+                    java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger(done[0]);
+                    try {
+                        repo.save(target, f -> showProgress("Subiendo", Math.min(n.incrementAndGet(), all), all));
+                    } catch (Exception e) {
+                        synchronized (target) {
+                            target.files.clear();
+                            target.files.addAll(before);
+                        }
+                        if (last) {
+                            target.packVersion--;
+                            bumped = false;
+                        }
+                        throw e;
+                    }
+                    savedAny = true;
+                    done[0] += batch.size();
+                    showProgress("Subiendo", done[0], all);
+                    SwingUtilities.invokeLater(() -> {
+                        if (target == inst) refreshAll();
+                        onChanged.run();
+                    });
+                }
+                SwingUtilities.invokeLater(() -> {
+                    setStatus(all == 1 ? "Archivo subido ✓" : all + " archivos subidos ✓");
+                    hideProgressLater();
+                });
+            } catch (Exception e) {
+                // Lo ya subido se queda; que a los jugadores les llegue como actualización.
+                if (savedAny && !bumped) {
+                    try {
+                        target.packVersion++;
+                        repo.save(target);
+                    } catch (Exception ignored) {
+                        target.packVersion--;
+                    }
+                }
+                int ok = done[0], all = total;
+                SwingUtilities.invokeLater(() -> {
+                    uploadBar.setVisible(false);
+                    setStatus(" ");
+                    if (target == inst) refreshAll();
+                    if (ok > 0) onChanged.run();
+                    Ui.error(this, all > 1 ? "Se subieron " + ok + " de " + all + " archivos" : "No se pudo subir el archivo", e);
+                });
+            } finally {
+                working.decrementAndGet();
             }
-            putAll(added);
-            return true;
         });
+    }
+
+    private void showProgress(String what, int done, int total) {
+        SwingUtilities.invokeLater(() -> {
+            uploadBar.setMaximum(Math.max(1, total));
+            uploadBar.setValue(done);
+            uploadBar.setString(what + " " + done + "/" + total);
+            uploadBar.setVisible(true);
+            setStatus(" ");
+            uploadBar.getParent().revalidate();
+        });
+    }
+
+    private void hideProgressLater() {
+        javax.swing.Timer t = new javax.swing.Timer(2500, e -> {
+            if (working.get() == 0) uploadBar.setVisible(false);
+        });
+        t.setRepeats(false);
+        t.start();
+    }
+
+    /** Agrega o reemplaza (misma ruta) archivos de esa instancia. Se llama en el hilo de E/S. */
+    private static void putAll(Instance target, List<PackFile> files) {
+        synchronized (target) {
+            for (PackFile f : files) {
+                target.files.removeIf(o -> o.path.equalsIgnoreCase(f.path));
+                target.files.add(f);
+            }
+        }
     }
 
     private PackFile localEntry(Path src, String dest) throws IOException {
@@ -1361,6 +1511,7 @@ final class InstanceFilesPage extends JPanel {
     private void run(String label, boolean bump, Mutation m) {
         Instance target = inst;
         setStatus(label);
+        working.incrementAndGet();
         io.submit(() -> {
             try {
                 // Solo este hilo modifica la instancia; las lecturas de la interfaz usan snapshot().
@@ -1380,8 +1531,124 @@ final class InstanceFilesPage extends JPanel {
                     if (target == inst) refreshAll();
                     Ui.error(this, "No se pudo guardar", e);
                 });
+            } finally {
+                working.decrementAndGet();
             }
         });
+    }
+
+    // ================================================================== arrastrar archivos desde el explorador
+
+    private void installDrop() {
+        javax.swing.TransferHandler th = new javax.swing.TransferHandler() {
+            @Override public boolean canImport(TransferSupport s) {
+                if (inst == null || !repo.isEditable() || !s.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
+                    setDrop(null);
+                    return false;
+                }
+                if (s.isDrop() && (s.getSourceDropActions() & COPY) != 0) s.setDropAction(COPY);
+                setDrop(dropFolder(s));
+                return true;
+            }
+
+            @Override public boolean importData(TransferSupport s) {
+                if (!canImport(s)) return false;
+                String folder = dropFolder(s);
+                setDrop(null);
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<File> files = (List<File>) s.getTransferable().getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor);
+                    List<File> copy = new ArrayList<>(files);
+                    SwingUtilities.invokeLater(() -> addLocal(copy, folder));
+                    return true;
+                } catch (Exception e) {
+                    return false;
+                }
+            }
+        };
+        for (JComponent c : new JComponent[]{this, tree}) {
+            c.setTransferHandler(th);
+            try {
+                c.getDropTarget().addDropTargetListener(new java.awt.dnd.DropTargetAdapter() {
+                    @Override public void dragExit(java.awt.dnd.DropTargetEvent e) { setDrop(null); }
+                    @Override public void drop(java.awt.dnd.DropTargetDropEvent e) { setDrop(null); }
+                });
+            } catch (java.util.TooManyListenersException | RuntimeException ignored) {
+                // sin aviso visual al salir; soltar sigue funcionando
+            }
+        }
+    }
+
+    /** Carpeta de la instancia donde va lo soltado: la de la pestaña, o la carpeta del árbol sobre la que se suelta. */
+    private String dropFolder(javax.swing.TransferHandler.TransferSupport s) {
+        if (tab.isList()) return tab.folder + "/";
+        if (s.isDrop() && s.getComponent() == tree) {
+            TreePath p = tree.getPathForLocation(s.getDropLocation().getDropPoint().x, s.getDropLocation().getDropPoint().y);
+            if (p != null) {
+                Node n = (Node) ((DefaultMutableTreeNode) p.getLastPathComponent()).getUserObject();
+                if (n.file() == null) return n.path();
+                int slash = n.path().lastIndexOf('/');
+                return slash < 0 ? "" : n.path().substring(0, slash + 1);
+            }
+        }
+        return basePrefix();
+    }
+
+    private void setDrop(String where) {
+        if (java.util.Objects.equals(where, dropWhere)) return;
+        dropWhere = where;
+        repaint();
+    }
+
+    @Override protected void paintChildren(Graphics g) {
+        super.paintChildren(g);
+        String where = dropWhere;
+        if (where == null) return;
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        int m = 14;
+        g2.setColor(new Color(0, 0, 0, 170));
+        g2.fillRoundRect(m, m, getWidth() - 2 * m, getHeight() - 2 * m, 22, 22);
+        g2.setColor(new Color(0xE6E6EA));
+        g2.setStroke(new java.awt.BasicStroke(2f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND, 1f, new float[]{10f, 8f}, 0f));
+        g2.drawRoundRect(m, m, getWidth() - 2 * m - 1, getHeight() - 2 * m - 1, 22, 22);
+        String title = "Suelta para subir";
+        String sub = "a " + (where.isEmpty() ? "la carpeta raíz de la instancia" : where);
+        Font big = getFont().deriveFont(Font.BOLD, getFont().getSize2D() + 10f);
+        Font small = getFont().deriveFont(getFont().getSize2D() + 1f);
+        java.awt.FontMetrics fb = g2.getFontMetrics(big), fs = g2.getFontMetrics(small);
+        int cy = getHeight() / 2;
+        g2.setFont(big);
+        g2.setColor(new Color(0xF5F5F7));
+        g2.drawString(title, (getWidth() - fb.stringWidth(title)) / 2, cy);
+        g2.setFont(small);
+        g2.setColor(new Color(0x9A9AA3));
+        g2.drawString(sub, (getWidth() - fs.stringWidth(sub)) / 2, cy + fs.getHeight() + 4);
+        g2.dispose();
+    }
+
+    /**
+     * La instancia cambió en GitHub (otro administrador u otro PC): se muestra la nueva versión. No se hace mientras
+     * aquí hay algo guardándose o un archivo con cambios sin guardar en el editor.
+     */
+    void externalUpdate(Instance fresh) {
+        if (inst == null || fresh == null || !fresh.id.equals(inst.id) || working.get() > 0 || editorDirty) return;
+        if (fresh.updatedAt == inst.updatedAt && fresh.packVersion == inst.packVersion) return;
+        Instance copy = mclauncher.util.Json.GSON.fromJson(mclauncher.util.Json.GSON.toJson(fresh), Instance.class);
+        Set<String> sel = new HashSet<>();
+        for (PackFile f : selected) sel.add(f.path);
+        String editingPath = editing == null ? null : editing.path;
+        inst = copy;
+        selected.clear();
+        editing = null;
+        for (PackFile f : copy.files) {
+            if (sel.contains(f.path)) selected.add(f);
+            if (f.path.equals(editingPath)) editing = f;
+        }
+        refreshAll();
+        if (editing != null) openInViewer(editing);
+        setStatus("Actualizado desde GitHub");
     }
 
     private void setStatus(String s) { statusLabel.setText(s); }
@@ -1417,7 +1684,10 @@ final class InstanceFilesPage extends JPanel {
         repaint();
     }
 
+    /** Quién añade el archivo: la cuenta de administrador (con GitHub nunca el usuario de Windows de este PC). */
     private static String user() {
+        mclauncher.vault.VaultContext ctx = mclauncher.vault.VaultContext.current;
+        if (ctx != null) return ctx.admin == null ? null : ctx.admin.username;
         String u = System.getProperty("user.name");
         return u == null || u.isBlank() ? null : u;
     }

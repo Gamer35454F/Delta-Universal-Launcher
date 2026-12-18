@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 public final class VaultRepository implements InstanceRepository {
     private final VaultContext ctx;
     private final Map<String, Path> images = new ConcurrentHashMap<>();
+    private volatile String lastHead;
 
     public VaultRepository(VaultContext ctx) { this.ctx = ctx; }
 
@@ -55,7 +56,12 @@ public final class VaultRepository implements InstanceRepository {
 
     /** Guarda la instancia en GitHub (solo con la sesión de administrador). Nunca en el hilo de la interfaz. */
     @Override public void save(Instance inst) throws IOException {
+        save(inst, null);
+    }
+
+    @Override public void save(Instance inst, java.util.function.Consumer<PackFile> saved) throws IOException {
         Vault.Unlocked u = admin();
+        Map<String, List<PackFile>> byBlob = new java.util.HashMap<>();
         if (inst.id == null || inst.id.isBlank()) inst.id = UUID.randomUUID().toString();
         Map<String, byte[]> blobs = new LinkedHashMap<>();
         for (PackFile f : inst.files) {
@@ -65,6 +71,7 @@ public final class VaultRepository implements InstanceRepository {
             f.sha1 = Hashing.sha1(data);
             f.size = data.length;
             blobs.put(f.localFile, data);
+            byBlob.computeIfAbsent(f.localFile, k -> new ArrayList<>()).add(f);
         }
         if (inst.removeIcon) inst.icon = null;
         if (inst.pendingIcon != null) inst.icon = image(u, iconPng(inst.pendingIcon), blobs);
@@ -75,7 +82,9 @@ public final class VaultRepository implements InstanceRepository {
         ctx.manifest = ctx.vault.edit(u, m -> {
             m.instances.removeIf(i -> stored.id.equals(i.id));
             m.instances.add(stored);
-        }, blobs, "Actualizar contenido");
+        }, blobs, "Actualizar contenido", saved == null ? null : id -> {
+            for (PackFile f : byBlob.getOrDefault(id, List.of())) saved.accept(f);
+        });
         // Ya está en GitHub: lo pendiente pasa a ser lo guardado.
         for (PackFile f : inst.files) f.pendingSource = null;
         inst.pendingIcon = null;
@@ -133,7 +142,11 @@ public final class VaultRepository implements InstanceRepository {
     public boolean refresh() throws IOException {
         Vault.Unlocked u = ctx.unlocked;
         if (u == null || ctx.vault == null) return false;
+        // Sin commits nuevos no se descarga nada (se mira cada pocos segundos).
+        String head = ctx.vault.head();
+        if (head != null && head.equals(lastHead) && ctx.manifest != null) return false;
         Vault.Manifest m = ctx.vault.manifest(u);
+        lastHead = head;
         Files.createDirectories(imageDir());
         for (Instance i : m.instances) {
             for (String id : new String[]{i.icon, i.banner}) {

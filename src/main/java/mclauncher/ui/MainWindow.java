@@ -1480,11 +1480,11 @@ public class MainWindow extends JFrame {
         new javax.swing.Timer(3000, e -> {
             if (adminUser != null && !vault.adminActive()) endAdmin(true);
         }).start();
-        // Cambios en GitHub: se miran cada 2 minutos y al volver a la ventana.
-        new javax.swing.Timer(120_000, e -> refreshPublished()).start();
+        // Cambios en GitHub: se miran cada 15 segundos (sin descargar nada si no hay commits nuevos) y al volver a la ventana.
+        new javax.swing.Timer(15_000, e -> refreshPublished()).start();
         addWindowFocusListener(new java.awt.event.WindowAdapter() {
             @Override public void windowGainedFocus(java.awt.event.WindowEvent e) {
-                if (System.currentTimeMillis() - lastRefresh > 30_000) refreshPublished();
+                if (System.currentTimeMillis() - lastRefresh > 5_000) refreshPublished();
             }
         });
     }
@@ -1499,8 +1499,14 @@ public class MainWindow extends JFrame {
         Thread t = new Thread(() -> {
             try {
                 if (published.refresh()) SwingUtilities.invokeLater(() -> {
+                    icons.clear();
                     reload();
                     if (current != null && !filesPage.isShowing()) refreshPage();
+                    // Otro administrador cambió la instancia que se está editando: se ve al momento.
+                    if (filesPage.isShowing() && filesPage.instance() != null) {
+                        Instance i = byId(filesPage.instance().id);
+                        if (i != null) filesPage.externalUpdate(i);
+                    }
                 });
             } catch (mclauncher.vault.Vault.KeyChangedException e) {
                 SwingUtilities.invokeLater(() -> {

@@ -8,6 +8,7 @@ import mclauncher.model.PackFile;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -44,6 +45,7 @@ final class InstanceGeneralDialog extends JDialog {
     private final JButton reloadVersionsBtn = new JButton("↻");
     private final JSpinner ramSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 65536, 512));
     private final JTextField cleanField = new JTextField();
+    private final JCheckBox cleanAll = new JCheckBox("Todas (menos mundos, capturas y registros)");
     private final JTextField jvmField = new JTextField();
     private final JLabel busyLabel = new JLabel(" ");
 
@@ -87,8 +89,15 @@ final class InstanceGeneralDialog extends JDialog {
         loaderVersionCombo.setEditable(true);
         loaderVersionCombo.setSelectedItem(inst.loaderVersion);
         ramSpinner.setValue(inst.recommendedRamMb);
-        cleanField.setText(String.join(", ", inst.cleanFolders));
+        cleanAll.setSelected(mclauncher.install.CleanFolders.all(inst));
+        cleanAll.setOpaque(false);
+        cleanAll.setToolTipText("Al instalar y al empezar cada partida, en todas las carpetas de la instancia se quita lo que no sea del pack "
+                + "(se guarda copia en .launcher/backup). No se tocan saves, screenshots, logs ni crash-reports.");
+        cleanField.setText(String.join(", ", inst.cleanFolders.stream().filter(s -> !"*".equals(s)).toList()));
         cleanField.setToolTipText("Carpetas donde se quita lo que no sea del pack (se guarda copia en .launcher/backup)");
+        cleanField.putClientProperty("JTextField.placeholderText", "p. ej. mods, config");
+        cleanField.setEnabled(!cleanAll.isSelected());
+        cleanAll.addActionListener(e -> cleanField.setEnabled(!cleanAll.isSelected()));
         jvmField.setText(inst.extraJvmArgs == null ? "" : inst.extraJvmArgs);
         jvmField.putClientProperty("JTextField.placeholderText", "Opcional, p. ej. -XX:+UseG1GC");
 
@@ -131,7 +140,16 @@ final class InstanceGeneralDialog extends JDialog {
         extra.add(ramSpinner, x);
         extra.add(new JLabel("MB (0 = la del jugador)"), x);
         addRow(form, c, y++, "RAM recomendada", extra);
-        addRow(form, c, y++, "Carpetas limpias", cleanField);
+        JPanel cleanRow = new JPanel(new GridBagLayout());
+        cleanRow.setOpaque(false);
+        GridBagConstraints k = new GridBagConstraints();
+        k.insets = new Insets(0, 0, 0, 8);
+        cleanRow.add(cleanAll, k);
+        k.weightx = 1;
+        k.fill = GridBagConstraints.HORIZONTAL;
+        k.insets = new Insets(0, 0, 0, 0);
+        cleanRow.add(cleanField, k);
+        addRow(form, c, y++, "Carpetas limpias", cleanRow);
         addRow(form, c, y++, "Args. JVM extra", jvmField);
         c.gridy = y;
         c.gridx = 1;
@@ -219,6 +237,7 @@ final class InstanceGeneralDialog extends JDialog {
         inst.recommendedRamMb = (Integer) ramSpinner.getValue();
         inst.extraJvmArgs = jvmField.getText().trim();
         List<String> clean = new ArrayList<>();
+        if (cleanAll.isSelected()) clean.add(mclauncher.install.CleanFolders.ALL);
         for (String s : cleanField.getText().split(",")) {
             String n = PackFile.normalizePath(s);
             if (n != null) clean.add(n);

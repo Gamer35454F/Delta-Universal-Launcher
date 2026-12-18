@@ -16,6 +16,16 @@ public interface VaultStore {
     /** Escribe y borra todo de una vez (un solo commit en GitHub). */
     void commit(Map<String, byte[]> puts, Collection<String> deletes, String message) throws IOException;
 
+    /** Igual, avisando de cada archivo ya subido (ruta), para mostrar el progreso. */
+    default void commit(Map<String, byte[]> puts, Collection<String> deletes, String message,
+                        java.util.function.Consumer<String> uploaded) throws IOException {
+        commit(puts, deletes, message);
+        if (uploaded != null) for (String p : puts.keySet()) uploaded.accept(p);
+    }
+
+    /** Último commit (cambia con cada guardado), o null si no se sabe. Sirve para mirar cambios sin descargar nada. */
+    default String head() { return null; }
+
     /** Otro administrador guardó a la vez: hay que volver a leer y repetir. */
     final class ConflictException extends IOException {
         public ConflictException(String message) { super(message); }
