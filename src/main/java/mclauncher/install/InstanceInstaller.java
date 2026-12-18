@@ -54,9 +54,6 @@ public final class InstanceInstaller {
 
         TargetDetector.Target target = TargetDetector.detect(gameDir, settings.minecraftRoot());
         l.log("Carpeta: " + gameDir + " (" + target.describe() + ")");
-        List<String> found = GameFolder.found(gameDir);
-        l.log(found.isEmpty() ? "La carpeta no tenía carpetas de Minecraft: se crean las que hagan falta."
-                : "Carpetas encontradas: " + String.join(", ", found));
 
         // Solo se copian los archivos de la instancia. Minecraft y el loader (Fabric, Forge, NeoForge) no se
         // instalan ni se comprueban: el jugador abre el juego desde su propio launcher.
@@ -65,7 +62,6 @@ public final class InstanceInstaller {
         PackSync.sync(inst, gameDir, repo, l);
         if (settings.fullscreen) {
             PackSync.setOption(gameDir, "fullscreen", "true");
-            l.log("Pantalla completa activada en options.txt");
         }
 
         local.installedVersionId = versionId;

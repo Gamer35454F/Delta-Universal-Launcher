@@ -167,6 +167,7 @@ public class MainWindow extends JFrame {
         center.add(filesPage, "files");
         settingsPage = new SettingsPage(settings, this::saveSettingsQuietly, this::refreshAllProfiles);
         center.add(settingsPage, "settings");
+        tidyLog();
         Starfield.setAnimationEnabled(settings.animatedBackground);
         mclauncher.util.Downloads.setParallel(settings.downloadThreads);
         root.add(center, BorderLayout.CENTER);
@@ -982,8 +983,6 @@ public class MainWindow extends JFrame {
             if (i != null) showInstance(i);
             else showHome();
         }
-        if (user != null) log("Sesión de administrador iniciada: " + user);
-        else log("Sesión de administrador cerrada");
         updateAccountButton();
         newButton.setVisible(canEdit());
         editBtn.setVisible(canEdit());
@@ -1649,7 +1648,6 @@ public class MainWindow extends JFrame {
             }
             vault.unlocked = open;
         }
-        log("Sesión de administrador iniciada");
         setAdmin(s.username);
         reload();
         refreshPublished();
@@ -1748,6 +1746,28 @@ public class MainWindow extends JFrame {
     private Instance byId(String id) {
         for (Instance i : instances) if (i.id.equals(id)) return i;
         return null;
+    }
+
+    /** Lo que ya no se escribe en el registro (sesiones de administrador, recuentos, qué se ocultó...). */
+    private static final List<String> OLD_LOG_NOISE = List.of("Sesión de administrador", "Carpetas encontradas:",
+            "La carpeta no tenía carpetas de Minecraft", "Mods ocultos para los launchers", "Archivos ocultos para los launchers",
+            "  Archivos: ", "Resource packs activados:", "Shader activado:", "Pantalla completa activada",
+            "archivos de la instancia: descargando", " encontrado en ", " instalado como ");
+
+    /** Quita del registro las líneas de versiones anteriores que ya no hacen falta (también los recuentos de archivos). */
+    private static void tidyLog() {
+        Path f = AppPaths.logs().resolve("launcher.log");
+        try {
+            if (!Files.isRegularFile(f)) return;
+            List<String> lines = Files.readAllLines(f, StandardCharsets.UTF_8);
+            List<String> kept = new ArrayList<>();
+            for (String line : lines) {
+                if (OLD_LOG_NOISE.stream().noneMatch(line::contains)) kept.add(line.replaceFirst("  Se guardaron \\d+ archivos en ", "  Copia de seguridad de lo retirado: "));
+            }
+            if (!kept.equals(lines)) Files.write(f, kept, StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException ignored) {
+            // el registro es opcional
+        }
     }
 
     private synchronized void log(String line) {

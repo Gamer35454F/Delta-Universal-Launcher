@@ -1,9 +1,9 @@
 {
-  "build": 3,
-  "version": "0.3.2",
-  "file": "launcher-3.jar",
-  "sha256": "093ea556ca27b71ce33e2d1e754c2b69e931f73bd94e8686f03ba4b227f366e8",
-  "size": 4237419,
+  "build": 4,
+  "version": "0.3.3",
+  "file": "launcher-4.jar",
+  "sha256": "3d8801834f9d294cf9a3a8ae120be2d27abae02ab5a75fb3cd15b5cb46de7f6c",
+  "size": 4248752,
   "date": "2026-12-18",
-  "notes": "Los clics en la barra lateral, las tarjetas y las pestañas ya no se pierden si el ratón se mueve un poco al pulsar: se cambia de página a la primera. El launcher busca actualizaciones cada 5 minutos."
+  "notes": "Los mods se instalan sin nombre, icono ni descripción visibles en Modrinth, Prism o CurseForge, y los packs de texturas y shaders con otra huella. La carpeta config ya no se limpia nunca. El registro solo guarda lo necesario. Si ya tenías la instancia, pulsa Reparar."
 }

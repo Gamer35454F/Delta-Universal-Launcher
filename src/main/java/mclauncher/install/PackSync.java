@@ -31,6 +31,22 @@ public final class PackSync {
         String instanceId;
         int packVersion;
         List<String> files = new ArrayList<>();
+        /** Mods ocultos (ModDisguise), por ruta: de qué original vienen y la huella del archivo ya cambiado. */
+        java.util.Map<String, Disguised> disguised = new java.util.HashMap<>();
+        /** Versión de ModDisguise con la que se instaló. Las anteriores piden «Reparar» para volver a ocultar. */
+        int disguiseVersion;
+    }
+
+    static class Disguised {
+        String from;
+        String sha1;
+
+        Disguised() {}
+
+        Disguised(String from, String sha1) {
+            this.from = from;
+            this.sha1 = sha1;
+        }
     }
 
     private PackSync() {}
@@ -46,7 +62,9 @@ public final class PackSync {
             Path f = metaDir(gameDir).resolve("installed.json");
             if (!Files.isRegularFile(f)) return false;
             Manifest m = Json.read(f, Manifest.class);
-            return m != null && inst.id.equals(m.instanceId) && m.packVersion >= inst.packVersion;
+            if (m == null || !inst.id.equals(m.instanceId) || m.packVersion < inst.packVersion) return false;
+            // Instalada antes de ocultar los mods: hay que reparar para ocultarlos.
+            return m.disguiseVersion >= ModDisguise.VERSION || inst.files.stream().noneMatch(ModDisguise::applies);
         } catch (IOException | RuntimeException e) {
             return false;
         }
@@ -76,6 +94,11 @@ public final class PackSync {
         List<Downloads.Task> downloads = new ArrayList<>();
         List<PackFile> copies = new ArrayList<>();
         int unchanged = 0;
+        // Ocultados con una versión anterior de ModDisguise: se vuelven a poner desde el original.
+        java.util.Map<String, Disguised> wasHidden = previous.disguised == null || previous.disguiseVersion < ModDisguise.VERSION
+                ? java.util.Map.of() : previous.disguised;
+        java.util.Map<String, Disguised> hidden = new java.util.HashMap<>();
+        List<PackFile> toHide = new ArrayList<>();
 
         for (PackFile f : inst.files) {
             String rel = PackFile.normalizePath(f.path);
@@ -86,8 +109,20 @@ public final class PackSync {
             packKeys.add(key(rel));
             packPaths.add(rel);
 
+            boolean hide = !f.onlyIfMissing && f.sha1 != null && ModDisguise.applies(f);
             if (Files.exists(target)) {
-                if (f.onlyIfMissing || (f.sha1 != null && Hashing.matches(target, f.sha1))) {
+                if (f.onlyIfMissing) {
+                    unchanged++;
+                    continue;
+                }
+                Disguised was = wasHidden.get(key(rel));
+                if (hide && was != null && f.sha1.equalsIgnoreCase(was.from) && was.sha1 != null && Hashing.matches(target, was.sha1)) {
+                    hidden.put(key(rel), was); // ya estaba oculto y es la misma versión
+                    unchanged++;
+                    continue;
+                }
+                if (f.sha1 != null && Hashing.matches(target, f.sha1)) {
+                    if (hide) toHide.add(f); // instalado antes de ocultarse: se oculta ahora
                     unchanged++;
                     continue;
                 }
@@ -97,6 +132,7 @@ public final class PackSync {
             }
             if (f.source == PackFile.Source.LOCAL) copies.add(f);
             else downloads.add(new Downloads.Task(f.url, target, f.sha1, f.size, true));
+            if (hide) toHide.add(f);
         }
 
         int i = 0;
@@ -109,6 +145,18 @@ public final class PackSync {
             l.progress(++i, copies.size());
         }
         Downloads.run(downloads, "archivos de la instancia", l);
+
+        // Mods sin nombre ni iconos, y packs con otra huella, para que los launchers no los reconozcan (ModDisguise).
+        if (!toHide.isEmpty()) {
+            l.status("Preparando mods...");
+            int h = 0;
+            for (PackFile f : toHide) {
+                String rel = PackFile.normalizePath(f.path);
+                Path target = base.resolve(rel);
+                if (ModDisguise.hide(target, f)) hidden.put(key(rel), new Disguised(f.sha1.toLowerCase(java.util.Locale.ROOT), Hashing.sha1(target)));
+                l.progress(++h, toHide.size());
+            }
+        }
 
         // Lo que puso una versión anterior del pack y ya no está.
         int removed = 0;
@@ -150,11 +198,11 @@ public final class PackSync {
         m.instanceId = inst.id;
         m.packVersion = inst.packVersion;
         m.files = packPaths;
+        m.disguised = hidden;
+        m.disguiseVersion = ModDisguise.VERSION;
         Json.write(manifestFile, m);
 
-        l.log("Archivos: " + (copies.size() + downloads.size()) + " actualizados, " + unchanged + " sin cambios, "
-                + removed + " retirados.");
-        if (backedUp[0] > 0) l.log("Se guardaron " + backedUp[0] + " archivos en " + backup);
+        if (backedUp[0] > 0) l.log("Copia de seguridad de lo retirado: " + backup);
     }
 
     /** Deja solo las copias de seguridad más recientes (con todas las carpetas limpias se crea una por partida). */
@@ -227,7 +275,6 @@ public final class PackSync {
                 if (idx >= 0) lines.set(idx, line);
                 else lines.add(line);
                 Files.write(options, lines, java.nio.charset.StandardCharsets.UTF_8);
-                l.log("Resource packs activados: " + packs.size());
             }
         }
         if (shader != null) {
@@ -238,7 +285,6 @@ public final class PackSync {
             setProperty(lines, "enableShaders", "true");
             Files.createDirectories(iris.getParent());
             Files.write(iris, lines, java.nio.charset.StandardCharsets.ISO_8859_1);
-            l.log("Shader activado: " + shader);
         }
         return new Enabled(packs, shader);
     }

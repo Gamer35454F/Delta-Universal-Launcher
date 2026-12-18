@@ -34,8 +34,9 @@ La página de la instancia solo muestra su versión de Minecraft y loader y lo q
 
 - Los archivos de la instancia se **sobrescriben** si cambiaron (se comparan por sha1).
 - Los marcados **Solo si no existe** no se tocan si ya están (útil para `options.txt`).
-- Con **carpetas limpias** (opción «Mods, resource packs y shaders») se retiran de `mods`, `resourcepacks` y `shaderpacks` los archivos sueltos que no sean de la instancia. Los ajustes del juego y de los mods (`config`...) y las carpetas que crean los mods (p. ej. un shader descomprimido) no se tocan.
+- Con **carpetas limpias** (opción «Mods, resource packs y shaders») se retiran de `mods`, `resourcepacks` y `shaderpacks` los archivos sueltos que no sean de la instancia. Los ajustes del juego y de los mods (`config`...) y las carpetas que crean los mods (p. ej. un shader descomprimido) no se tocan. `config` no se limpia nunca, aunque la instancia lo ponga en la lista.
 - No se tocan nunca `config/fml.toml` ni `config/neoforge-*.toml`: los crea NeoForge, y si faltan el juego puede cerrarse al arrancar.
+- **Mods ocultos**: al instalar, a cada `.jar` de `mods` se le quitan el nombre visible, la descripción y los enlaces (queda como «Mod 2971e4»); sus iconos (los que indican sus datos y las imágenes de la raíz del `.jar`) se cambian por una imagen transparente, y con eso cambia su huella. A los resource packs y shaders solo se les cambia la huella (un comentario al final del zip), no su contenido. Así Modrinth, Prism o CurseForge no pueden mostrar su página, icono ni autor. Se mantienen el identificador, la versión, las dependencias, los autores, los créditos y la licencia (sin ellos el juego no carga). Dentro del juego, en `latest.log` o abriendo el `.jar` se sigue pudiendo ver qué mod es. Las instalaciones anteriores piden **Reparar** para ocultarlos.
 - Nada se borra al instalar: lo retirado o reemplazado va a `.launcher/backup/<fecha>/`, dentro de la carpeta de instalación. Se guardan las 3 copias más recientes.
 - Antes de tocar `launcher_profiles.json` por primera vez se guarda `launcher_profiles.json.antes-instancelauncher.bak`.
 

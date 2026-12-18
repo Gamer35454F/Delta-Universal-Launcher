@@ -53,6 +53,15 @@ public final class CleanFolders {
         return inst.cleanFolders != null && inst.cleanFolders.contains(ALL);
     }
 
+    /**
+     * Nunca se limpian, aunque la instancia las ponga: lo protegido y config (ahí guardan sus ajustes el juego y los
+     * mods; los configs de la instancia se siguen poniendo igual).
+     */
+    static boolean neverClean(String rel) {
+        String first = rel.replace('\\', '/').split("/", 2)[0].toLowerCase(Locale.ROOT);
+        return first.equals("config") || PROTECTED.contains(first);
+    }
+
     /** Carpetas (rutas relativas) a limpiar en esa instancia del jugador. */
     public static List<String> resolve(Instance inst, Path base) throws IOException {
         Map<String, String> out = new LinkedHashMap<>();
@@ -60,7 +69,7 @@ public final class CleanFolders {
         for (String f : inst.cleanFolders) {
             if (ALL.equals(f)) continue;
             String rel = PackFile.normalizePath(f);
-            if (rel != null) out.putIfAbsent(rel.toLowerCase(Locale.ROOT), rel);
+            if (rel != null && !neverClean(rel)) out.putIfAbsent(rel.toLowerCase(Locale.ROOT), rel);
         }
         // «Todas»: mods, resource packs y shaders, que es donde lo ajeno cambia el juego. Lo que el juego y los mods
         // crean solos (ajustes en config, carpetas de shaders descomprimidos...) se deja: si no, se perderían los

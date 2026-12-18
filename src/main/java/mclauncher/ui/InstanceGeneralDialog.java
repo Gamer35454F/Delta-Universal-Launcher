@@ -95,7 +95,7 @@ final class InstanceGeneralDialog extends JDialog {
                 + "(se guarda copia en .launcher/backup, las 3 últimas). Los ajustes del juego y de los mods (config...) no se tocan.");
         cleanField.setText(String.join(", ", inst.cleanFolders.stream().filter(s -> !"*".equals(s)).toList()));
         cleanField.setToolTipText("Carpetas donde se quita lo que no sea del pack (se guarda copia en .launcher/backup)");
-        cleanField.putClientProperty("JTextField.placeholderText", "p. ej. mods, config");
+        cleanField.putClientProperty("JTextField.placeholderText", "p. ej. kubejs (config nunca se limpia)");
         cleanField.setEnabled(!cleanAll.isSelected());
         cleanAll.addActionListener(e -> cleanField.setEnabled(!cleanAll.isSelected()));
         jvmField.setText(inst.extraJvmArgs == null ? "" : inst.extraJvmArgs);
