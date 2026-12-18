@@ -145,7 +145,17 @@ public final class VaultRepository implements InstanceRepository {
         // Sin commits nuevos no se descarga nada (se mira cada pocos segundos).
         String head = ctx.vault.head();
         if (head != null && head.equals(lastHead) && ctx.manifest != null) return false;
-        Vault.Manifest m = ctx.vault.manifest(u);
+        Vault.Manifest m;
+        try {
+            m = ctx.vault.manifest(u);
+        } catch (Vault.KeyChangedException e) {
+            // Sin cuenta (jugador): las claves nuevas se abren igual con la llave del launcher.
+            if (u.username() != null) throw e;
+            Vault.Unlocked fresh = ctx.vault.reopenPublic();
+            if (fresh == null) throw e;
+            ctx.unlocked = u = fresh;
+            m = ctx.vault.manifest(u);
+        }
         lastHead = head;
         Files.createDirectories(imageDir());
         for (Instance i : m.instances) {

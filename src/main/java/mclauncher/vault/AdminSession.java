@@ -47,15 +47,38 @@ public final class AdminSession {
         return new AdminSession(u, token, problem);
     }
 
-    /** Comprueba con GitHub que el token puede escribir en el repositorio. Devuelve el problema, o null. */
+    /**
+     * Comprueba con GitHub que el token puede escribir en el repositorio del launcher. Devuelve el problema, o null.
+     */
     public static String checkToken(VaultConfig cfg, String token) throws IOException {
-        GitHubApi.Response r = GitHubApi.send("GET", cfg.apiBase + "/repos/" + cfg.owner + "/" + cfg.repo, token, null);
-        if (r.status() == 401) return "El token de GitHub guardado caducó o fue revocado.";
-        if (r.status() == 404 || r.status() == 403) return "El token de GitHub no tiene acceso a " + cfg.fullName() + ".";
-        if (r.status() != 200) throw GitHubApi.error("No se pudo comprobar el token", r);
-        JsonObject p = GitHubApi.obj(r.json()).getAsJsonObject("permissions");
-        boolean push = p != null && ((p.has("push") && p.get("push").getAsBoolean()) || (p.has("admin") && p.get("admin").getAsBoolean()));
-        return push ? null : "El token de GitHub no tiene permiso de escritura en " + cfg.fullName() + ".";
+        {
+            String full = cfg.fullName();
+            GitHubApi.Response r = GitHubApi.send("GET", cfg.apiBase + "/repos/" + full, token, null);
+            if (r.status() == 401) return "El token de GitHub guardado caducó o fue revocado.";
+            if (r.status() == 404 || r.status() == 403) {
+                return "El token de GitHub no tiene acceso a " + full + ". En GitHub, edita el token y añade ese repositorio en «Repository access».";
+            }
+            if (r.status() != 200) throw GitHubApi.error("No se pudo comprobar el token", r);
+            JsonObject p = GitHubApi.obj(r.json()).getAsJsonObject("permissions");
+            boolean push = p != null && ((p.has("push") && p.get("push").getAsBoolean()) || (p.has("admin") && p.get("admin").getAsBoolean()));
+            if (!push) return noWrite(full);
+            // En un repositorio público, «permissions» es el de la cuenta, no el del token: un fine-grained token sin
+            // ese repositorio también lo lee. Se prueba a escribir de verdad: un blob vacío (siempre el mismo, no ocupa nada).
+            JsonObject blob = new JsonObject();
+            blob.addProperty("content", "");
+            blob.addProperty("encoding", "utf-8");
+            GitHubApi.Response w = GitHubApi.send("POST", cfg.apiBase + "/repos/" + full + "/git/blobs", token, blob);
+            if (w.status() == 401) return "El token de GitHub guardado caducó o fue revocado.";
+            if (w.status() == 403 || w.status() == 404) return noWrite(full);
+            if (w.status() != 201 && w.status() != 200) throw GitHubApi.error("No se pudo comprobar el token", w);
+        }
+        return null;
+    }
+
+    private static String noWrite(String full) {
+        return "El token de GitHub no puede escribir en " + full + ".\nEn GitHub: Settings → Developer settings → "
+                + "Fine-grained tokens → tu token → Edit → Repository access: añade " + full.substring(full.indexOf('/') + 1)
+                + " y en Permissions pon Contents: Read and write. Después vuelve a pegar aquí el mismo token.";
     }
 
     // ------------------------------------------------------------------ estado

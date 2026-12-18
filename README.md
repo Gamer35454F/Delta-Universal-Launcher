@@ -52,7 +52,7 @@ El **+** de la barra lateral (o la tarjeta **Nueva instancia**) pide nombre, ver
 - **Buscar actualizaciones:** compara los archivos de Modrinth con la última versión compatible y deja elegir cuáles actualizar.
 - **Buscar en Modrinth:** mods, resource packs o shaders compatibles; **Agregar** incluye las dependencias obligatorias.
 - **Copiar de otra instancia:** elige archivos de otra instancia.
-- **Subir archivo(s):** jars o zips del disco. También se pueden **arrastrar archivos y carpetas desde el explorador** a la página: van a la pestaña abierta (mods, resource packs, shaders) o, en Configs y Extra, a la carpeta del árbol donde se sueltan. Con varios archivos aparece una barra «Subiendo 3/12»; se guardan por tandas de 5 (un commit cada una) y la lista se va actualizando. La versión del pack sube una sola vez, al terminar, para que a los jugadores no les salga «Actualizar» a medias. Si GitHub pide ir más despacio (muchas subidas seguidas), el launcher espera lo que indica y sigue.
+- **Subir archivo(s):** jars o zips del disco. También se pueden **arrastrar archivos y carpetas desde el explorador** a la página: van a la pestaña abierta (mods, resource packs, shaders) o, en Configs y Extra, a la carpeta del árbol donde se sueltan. Con varios archivos aparece una barra «Subiendo 3/12»; se guardan por tandas de 5 (un commit cada una) y la lista se va actualizando. La versión del pack sube una sola vez, al terminar, para que a los jugadores no les salga «Actualizar» a medias. Si GitHub pide ir más despacio (muchas subidas seguidas), el launcher espera lo que indica y sigue. Cada archivo puede pesar como mucho **95 MB**; si sueltas uno más grande, se avisa y se suben los demás.
 - **Mods, Resource packs, Shaders:** tarjetas con icono, versión, loader, modid, archivo, tamaño, autor y enlace a Modrinth. Cada una tiene reemplazar, editar y eliminar, y hay selección múltiple. Los datos salen del propio archivo (`fabric.mod.json`, `neoforge.mods.toml`, `pack.mcmeta`...) y de Modrinth por su sha1.
 - **Se activa solo:** en resource packs y shaders, el launcher los deja activados en el juego (`options.txt` e `iris.properties`).
 - **Configs** (carpeta `config/`) y **Extra** (carpeta raíz, como `options.txt` o `servers.dat`): árbol de archivos con buscador y editor de texto.
@@ -63,52 +63,65 @@ Cada cambio se guarda al momento en GitHub y sube la versión de la instancia; a
 
 ## Contenido en GitHub (cifrado)
 
-Las instancias no se guardan en el PC: el launcher las lee del repositorio de GitHub configurado en `src/main/resources/mclauncher/vault.json` y, con la sesión de administrador abierta, cada cambio se guarda allí al momento (un commit). El repositorio puede ser **público**: todo va cifrado y nadie ve nada sin una cuenta.
+Las instancias no se guardan en el PC: el launcher las lee del repositorio de GitHub configurado en `src/main/resources/mclauncher/vault.json` (ahora `Gamer35454F/Delta-Universal-Launcher`) y, con la sesión de administrador abierta, cada cambio se guarda allí al momento (un commit). Todo va cifrado.
+
+**Dos tokens de GitHub, para dos cosas distintas:**
+- **Jugadores (sin cuenta): token de solo lectura.** Va dentro del `.exe`, en `src/main/resources/mclauncher/reader.token`, que no está en el código ni en el repositorio (`.gitignore`). Con él el launcher lee el repositorio aunque sea **privado**. Solo puede leer: no sirve para cambiar nada. Si el `.exe` no lleva token de lectura, se lee sin token, y entonces el repositorio tiene que ser público.
+- **Administradores: el token de escritura del propietario.** Va cifrado en el repositorio (`admin.enc`) y solo se abre con usuario y contraseña de administrador (**Entrar**, abajo en la barra lateral). Solo vive en memoria.
+
+**Jugadores: sin cuenta.** El launcher se abre y muestra las instancias directamente. El contenido se descifra con la **llave del launcher** (`src/main/resources/mclauncher/launcher.key`), que también va solo dentro del `.exe` (`.gitignore`). En GitHub solo se ven archivos cifrados con nombres sin sentido. Sin contraseña de administrador no se puede crear, editar ni borrar nada.
 
 **Qué hay en el repositorio** (carpeta `vault/`):
-- `accounts.json`: las cuentas, sin nombres ni contraseñas. Los nombres se guardan como HMAC. Las contraseñas no se guardan: cada una cifra (PBKDF2-SHA256, 310 000 iteraciones + AES-256-GCM) la clave RSA-3072 de esa cuenta. Nombre y rol van cifrados.
+- `accounts.json`: las cuentas de administrador, sin nombres ni contraseñas. Los nombres se guardan como HMAC. Las contraseñas no se guardan: cada una cifra (PBKDF2-SHA256, 310 000 iteraciones + AES-256-GCM) la clave RSA-3072 de esa cuenta. Nombre y rol van cifrados. También guarda la clave del contenido cifrada con la llave del launcher.
 - `admin.enc`: el token de escritura de GitHub, cifrado con la clave de administración. Solo lo pueden abrir las cuentas de administrador.
 - `manifest.enc`: las instancias (nombres, versiones, mods, URLs...), cifradas con AES-256-GCM.
-- `files/<32 hex>.bin`: los archivos propios (configs, packs, iconos), cifrados y con nombres que no dicen nada.
+- `files/<32 hex>.bin`: los archivos propios (configs, packs, iconos), cifrados y con nombres que no dicen nada. Como mucho **95 MB** por archivo; los de más de 16 MB se guardan en trozos (`files/<id>.p0`, `.p1`...), porque la API de GitHub no acepta subidas tan grandes de una vez.
 
-Los mensajes de commit son genéricos («Actualizar contenido»), sin nombres. Sin contraseña válida no se puede leer nada, y modificar el launcher no lo cambia: el contenido simplemente no se puede descifrar. Si alguien altera un archivo, se rechaza.
+Los mensajes de commit son genéricos («Actualizar contenido»), sin nombres. Si alguien altera un archivo, se rechaza.
 
-**Cuentas.** Las crea el propietario (o un administrador, las de jugador) desde el launcher, y él reparte usuario y contraseña. No se usan cuentas de GitHub.
-- *Jugador*: entra y juega.
-- *Administrador*: además crea, edita y borra instancias y añade o quita jugadores.
+**Cuentas** (solo de administración):
+- *Administrador*: crea, edita y borra instancias.
 - *Propietario*: la cuenta que configuró el contenido. Además añade y quita administradores y cambia el token de GitHub.
 
-**Jugadores.** Al abrir el launcher (tras las condiciones) aparece **Iniciar sesión**. Tras 3 fallos hay que esperar unos segundos. Se recuerda el usuario, nunca la contraseña. Las instancias se descargan de GitHub cada vez. Los cambios se miran cada 15 segundos y al volver a la ventana: se pregunta a GitHub por el último commit igual que hace git (`info/refs`, unos 500 bytes, sin el límite de 60 consultas por hora de su API) y solo se descarga algo si cambió. Un administrador con la página de archivos abierta ve al momento lo que suben otros. Si una instancia instalada cambió, el botón **✓ Instalado** se convierte en **Actualizar**. Sin conexión se usa la última copia descargada, que también está cifrada. Exportar como .mrpack es solo para administradores.
+**Al abrir el launcher** (tras las condiciones) se descargan las instancias de GitHub, sin pedir nada. Los cambios se miran cada 15 segundos y al volver a la ventana: se pregunta a GitHub por el último commit igual que hace git (`info/refs`, unos 500 bytes, sin el límite de consultas de su API) y solo se descarga algo si cambió. Un administrador con la página de archivos abierta ve al momento lo que suben otros. Si una instancia instalada cambió, el botón **✓ Instalado** se convierte en **Actualizar**. Sin conexión se usa la última copia descargada, que también está cifrada. Exportar como .mrpack es solo para administradores.
 
-**Administradores.** El botón de abajo de la barra lateral → usuario y contraseña de una cuenta de administrador. Con eso se descifra el token de GitHub, que solo vive en memoria, nunca en disco. La sesión **se cierra sola a los 5 minutos sin actividad**: después hay que volver a escribir la contraseña. El menú de la cuenta tiene:
-- **Cuentas**: añadir jugador o administrador, con una contraseña generada que se muestra una sola vez; quitar.
+**Sesión de administrador.** **Entrar** → usuario y contraseña. Con eso se descifra el token de escritura, que solo vive en memoria, nunca en disco. Al entrar se comprueba que el token puede escribir de verdad en el repositorio. Tras 3 fallos hay que esperar unos segundos. La sesión **se cierra sola a los 5 minutos sin actividad**: después hay que volver a escribir la contraseña. El menú de la cuenta tiene:
+- **Cuentas** (propietario): añadir administrador, con una contraseña generada que se muestra una sola vez; quitar.
 - **Token de GitHub** (propietario).
 - **Subir a GitHub las instancias guardadas en este PC**: para pasar las de versiones anteriores del launcher.
 
 Si dos administradores guardan a la vez, el segundo se repite sobre lo del primero.
 
-**Quitar una cuenta** cambia las claves y vuelve a cifrar todo. Los demás tienen que volver a entrar con su misma contraseña. Al quitar un administrador se cambia también la clave de administración y se pide un token nuevo: hay que revocar el anterior en GitHub, porque esa persona podía usarlo.
+**Quitar un administrador** cambia las claves, vuelve a cifrar todo y pide un token nuevo: hay que revocar el anterior en GitHub, porque esa persona podía usarlo. Los jugadores no notan nada.
+
+**Contenido creado con una versión anterior** (cuando los jugadores necesitaban cuenta) o **llave del launcher cambiada**: la página de instancias lo explica con un botón **Entrar como administrador**. Al entrar, el launcher activa el acceso sin cuenta (un commit, una sola vez).
+
+> **Guarda una copia de `launcher.key`.** Si se pierde y se crea otra, los `.exe` ya repartidos dejan de ver el contenido hasta que repartas uno nuevo (un administrador lo reactiva al entrar).
 
 ### Puesta en marcha (una vez)
 
 El repositorio se indica en `src/main/resources/mclauncher/vault.json` (ahora `Gamer35454F/Delta-Universal-Launcher`, rama `main`, carpeta `vault`). Para usar otro, cámbialo (plantilla en `vault.example.json`) y recompila. No contiene nada secreto.
 
-1. El repositorio de `vault.json` tiene que tener al menos un commit (por ejemplo un README) y ser público, para que los jugadores lo lean sin cuenta de GitHub.
-2. El propietario crea en GitHub un **fine-grained token**: Settings → Developer settings → Personal access tokens → Fine-grained tokens → *Generate new token*.
+1. El repositorio tiene que tener al menos un commit (por ejemplo un README). Puede ser público o privado; si es privado, hace falta el token de lectura del paso 5.
+2. El propietario crea en GitHub el **token de escritura** (fine-grained): Settings → Developer settings → Personal access tokens → Fine-grained tokens → *Generate new token*.
    - *Repository access*: *Only select repositories* → ese repositorio.
    - *Permissions* → *Contents: Read and write*.
    - Caducidad: la más larga que permita GitHub.
-3. Abre el launcher → **Configurar** → usuario y contraseña del propietario + el token → **Crear**.
-4. Entra como administrador y crea las instancias, o súbelas desde el menú si ya las tenías en este PC. Luego crea las cuentas de los jugadores.
+3. Abre el launcher → **Configurar** → usuario y contraseña del propietario + ese token → **Crear**.
+4. Pulsa **Entrar** con esa cuenta y crea las instancias, o súbelas desde el menú si ya las tenías en este PC.
+5. **Token de lectura para los jugadores** (obligatorio si el repositorio es privado): crea **otro** fine-grained token, solo con ese repositorio y *Permissions* → *Contents: Read-only*. Guárdalo, él solo en una línea, en `src/main/resources/mclauncher/reader.token` y recompila el `.exe` (`gradlew.bat exe`). Reparte ese `.exe`.
 
-Cuando el token caduque, el propietario entra y el launcher le pide uno nuevo. Hasta entonces los administradores no pueden entrar; los jugadores siguen jugando.
+Cuando el token de escritura caduque, el propietario entra y el launcher le pide uno nuevo. Hasta entonces los administradores no pueden entrar; los jugadores siguen jugando.
 
-> **Guarda bien la contraseña del propietario:** si se pierden todas las contraseñas de administrador, el contenido no se puede recuperar.
+Cuando el **token de lectura** caduque o lo revoques: con el repositorio público no pasa nada (se lee sin él); con el privado, los jugadores ven un aviso y la última copia guardada hasta que reciban un `.exe` con un token nuevo.
+
+> **Guarda bien la contraseña del propietario:** si se pierden todas las contraseñas de administrador, ya no se puede editar el contenido.
 
 **Límites (sin servidor no se pueden evitar):**
-- Mientras se juega, los archivos están descifrados en el PC y alguien con una cuenta válida podría copiarlos.
-- Una cuenta quitada no abre lo que se guarde después, pero el historial de git conserva las versiones anteriores, cifradas con las claves que esa cuenta conocía.
-- Todos los administradores usan el mismo token de GitHub, el del propietario, aunque cifrado y solo en memoria. Que solo el propietario pueda añadir administradores lo hace cumplir el launcher. Un administrador con un launcher modificado podría saltárselo, porque tiene el token: dale esa cuenta solo a gente de confianza.
+- El token de lectura y la llave del launcher van dentro del `.exe`: quien tenga el launcher y sepa sacarlos podría leer y descifrar lo que hay en el repositorio, aunque sea privado. No podría cambiar nada. Si pasa, revoca el token de lectura en GitHub y reparte un `.exe` nuevo.
+- Todos los jugadores comparten el token de lectura, y con él el límite de la API de GitHub (5000 consultas por hora). El launcher casi no lo gasta: mira los cambios por `info/refs` y descarga de raw.githubusercontent.com.
+- Mientras se juega, los archivos están descifrados en el PC y se podrían copiar.
+- Todos los administradores usan el mismo token de escritura, el del propietario, aunque cifrado y solo en memoria. Que solo el propietario pueda añadir administradores lo hace cumplir el launcher. Un administrador con un launcher modificado podría saltárselo, porque tiene el token: dale esa cuenta solo a gente de confianza.
 - Los archivos descargados para no repetir descargas (`cache/stream`, `cache/vault`) se guardan cifrados en el PC.
 
 ## Dónde se guarda todo

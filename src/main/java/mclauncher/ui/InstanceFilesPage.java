@@ -1161,6 +1161,22 @@ final class InstanceFilesPage extends JPanel {
                         dests.add(folder + src.getFileName());
                     }
                 }
+                // GitHub: como mucho 95 MB por archivo. Los demás se suben igual; de los grandes se avisa.
+                if (repo instanceof mclauncher.db.VaultRepository) {
+                    List<String> tooBig = new ArrayList<>();
+                    for (int i = sources.size() - 1; i >= 0; i--) {
+                        if (Files.size(sources.get(i)) > mclauncher.vault.Vault.MAX_FILE) {
+                            tooBig.add(0, sources.get(i).getFileName() + " (" + Ui.humanSize(Files.size(sources.get(i))) + ")");
+                            sources.remove(i);
+                            dests.remove(i);
+                        }
+                    }
+                    if (!tooBig.isEmpty()) {
+                        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this,
+                                "Estos archivos pesan más de 95 MB, el máximo por archivo, y no se subirán:\n  • "
+                                        + String.join("\n  • ", tooBig), "Archivo demasiado grande", JOptionPane.WARNING_MESSAGE));
+                    }
+                }
                 total = sources.size();
                 if (total == 0) {
                     SwingUtilities.invokeLater(() -> setStatus("No hay archivos que subir"));

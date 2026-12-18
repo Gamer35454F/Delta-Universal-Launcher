@@ -47,10 +47,26 @@ final class VaultAdminUi {
     // ------------------------------------------------------------------ utilidades
 
     /** Ejecuta {@code work} fuera de la interfaz mostrando un aviso; devuelve el resultado o lanza su error. */
+    /** Trabajo largo que va contando por dónde va. */
+    interface Progress<T> {
+        T run(java.util.function.Consumer<String> status) throws Exception;
+    }
+
     static <T> T busy(Window owner, String text, Callable<T> work) throws Exception {
+        return busy(owner, text, status -> work.call());
+    }
+
+    static <T> T busy(Window owner, String text, Progress<T> work) throws Exception {
         JDialog d = new JDialog(owner, "Un momento", Dialog.ModalityType.APPLICATION_MODAL);
         d.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         JLabel l = new JLabel(text);
+        java.util.function.Consumer<String> status = s -> SwingUtilities.invokeLater(() -> {
+            l.setText(s);
+            if (d.isShowing() && d.getPreferredSize().width > d.getWidth()) {
+                d.pack();
+                d.setLocationRelativeTo(owner);
+            }
+        });
         l.setBorder(BorderFactory.createEmptyBorder(24, 30, 24, 30));
         JPanel root = new Starfield(new BorderLayout());
         root.add(l);
@@ -64,7 +80,7 @@ final class VaultAdminUi {
         AtomicBoolean finished = new AtomicBoolean();
         Thread t = new Thread(() -> {
             try {
-                result.set(work.call());
+                result.set(work.run(status));
             } catch (Exception e) {
                 error.set(e);
             } finally {
@@ -350,16 +366,16 @@ final class VaultAdminUi {
         });
         JScrollPane scroll = new JScrollPane(list);
         scroll.setPreferredSize(new Dimension(440, 240));
-        JButton addPlayer = Theme.primary("Añadir jugador");
-        JButton addAdmin = Theme.outline("Añadir administrador");
+        JButton addAdmin = Theme.primary("Añadir administrador");
         JButton remove = Theme.outline("Quitar");
         JButton close = Theme.outline("Cerrar");
         addAdmin.setVisible(isOwner);
-        JDialog d = dialog(owner, "Cuentas", "Cuentas",
-                "Usuarios que pueden entrar al launcher. En GitHub no se ven ni los nombres ni las contraseñas. "
-                        + "Los jugadores solo pueden jugar; los administradores, además, editan las instancias y gestionan "
-                        + "jugadores. Al quitar una cuenta se cambian las claves del contenido.",
-                scroll, row(close, remove, addAdmin, addPlayer));
+        remove.setVisible(isOwner);
+        JDialog d = dialog(owner, "Cuentas", "Cuentas de administrador",
+                "Los jugadores no necesitan cuenta. Estas cuentas son para editar las instancias: se entra con el "
+                        + "usuario y la contraseña en el botón de abajo de la barra lateral. En GitHub no se ven ni los "
+                        + "nombres ni las contraseñas. Solo el propietario añade o quita administradores.",
+                scroll, row(close, remove, addAdmin));
         Runnable load = () -> {
             try {
                 List<Vault.Account> all = busy(d.isShowing() ? d : owner, "Leyendo cuentas…", () -> ctx.vault.accounts(s.require()));
@@ -370,7 +386,6 @@ final class VaultAdminUi {
             }
         };
         close.addActionListener(e -> d.dispose());
-        addPlayer.addActionListener(e -> add(d, ctx, Vault.Role.PLAYER, load));
         addAdmin.addActionListener(e -> add(d, ctx, Vault.Role.ADMIN, load));
         remove.addActionListener(e -> {
             Vault.Account a = list.getSelectedValue();

@@ -365,7 +365,26 @@ public class MainWindow extends JFrame {
         for (Instance inst : instances) grid.add(new InstanceCard(inst));
         if (canEdit()) grid.add(new NewCard());
         if (instances.isEmpty() && !canEdit()) {
-            grid.add(Ui.style(new JLabel("No hay instancias disponibles."), "foreground: #9A9AA3"));
+            if (vault != null && vault.unlocked == null && vault.vault != null && vault.vault.initialized()) {
+                // Contenido de una versión anterior: falta que un administrador active el acceso sin cuenta (una vez).
+                JPanel box = new JPanel();
+                box.setOpaque(false);
+                box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+                JLabel t = Ui.style(new JLabel("<html><div style='width:420px'><b>Las instancias aún no se pueden ver sin cuenta.</b><br><br>"
+                        + "Se guardaron con una versión anterior del launcher. Un administrador tiene que entrar una sola vez "
+                        + "con su usuario y contraseña para activarlo; desde ese momento cualquiera las ve sin iniciar sesión.</div></html>"),
+                        "foreground: #C8C8CF");
+                JButton go = Theme.primary("Entrar como administrador");
+                go.addActionListener(e -> vaultLogin());
+                t.setAlignmentX(0f);
+                go.setAlignmentX(0f);
+                box.add(t);
+                box.add(Box.createVerticalStrut(14));
+                box.add(go);
+                grid.add(box);
+            } else {
+                grid.add(Ui.style(new JLabel("No hay instancias disponibles."), "foreground: #9A9AA3"));
+            }
         }
         homeCount.setText(instances.size() == 1 ? "1 instancia" : instances.size() + " instancias");
         grid.revalidate();
@@ -930,7 +949,7 @@ public class MainWindow extends JFrame {
             accountButton.vector = new VIcon(VIcon.Kind.USER, 22);
             accountButton.caption = "Entrar";
             accountButton.captionColor = null;
-            accountButton.setToolTipText(vault != null ? "Administradores: entrar con GitHub" : "Iniciar sesión para administrar las instancias");
+            accountButton.setToolTipText(vault != null ? "Administradores: entrar con usuario y contraseña para editar" : "Iniciar sesión para administrar las instancias");
         } else {
             accountButton.vector = new AvatarIcon(adminUser);
             accountButton.caption = adminUser;
@@ -1562,7 +1581,7 @@ public class MainWindow extends JFrame {
     }
 
     private void vaultLogin() {
-        if (vault.vault == null || !vault.vault.initialized() || vault.unlocked == null) {
+        if (vault.vault == null || !vault.vault.initialized()) {
             JOptionPane.showMessageDialog(this, "El contenido todavía no está configurado en GitHub.\n"
                     + "Cierra y abre el launcher: el propietario lo configura desde la pantalla de inicio.", "Administrar",
                     JOptionPane.INFORMATION_MESSAGE);
@@ -1578,6 +1597,26 @@ public class MainWindow extends JFrame {
                 vault.admin = null;
                 return;
             }
+        }
+        // Los jugadores entran sin cuenta: si este contenido aún no lo permite (o cambió la llave del launcher),
+        // el administrador lo activa ahora, una vez.
+        if (!vault.vault.publicAccess()) {
+            try {
+                VaultAdminUi.busy(this, "Activando el acceso sin cuenta…", () -> {
+                    vault.vault.enablePublicAccess(s.require());
+                    return null;
+                });
+            } catch (Exception e) {
+                Ui.error(this, "No se pudo activar el acceso sin cuenta", e);
+            }
+        }
+        if (vault.unlocked == null) {
+            mclauncher.vault.Vault.Unlocked open = vault.vault.unlockPublic();
+            if (open == null) {
+                mclauncher.vault.Vault.Unlocked a = s.require();
+                open = new mclauncher.vault.Vault.Unlocked(a.key(), a.keyVersion(), null, mclauncher.vault.Vault.Role.PLAYER, null, a.adminVersion());
+            }
+            vault.unlocked = open;
         }
         log("Sesión de administrador iniciada");
         setAdmin(s.username);

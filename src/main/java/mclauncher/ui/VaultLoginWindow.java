@@ -1,7 +1,6 @@
 package mclauncher.ui;
 
 import mclauncher.model.Settings;
-import mclauncher.model.SettingsStore;
 import mclauncher.vault.Vault;
 import mclauncher.vault.VaultContext;
 
@@ -13,69 +12,45 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
-import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
-import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.Arrays;
 
 /**
- * Inicio de sesión del jugador al abrir el launcher (modo bóveda). Con el usuario y la contraseña que dio el
- * organizador se descifra la clave del contenido; sin ellos no se puede ver ni instalar nada.
+ * Al abrir el launcher (modo GitHub): descarga la lista de instancias y entra solo, sin cuenta. Los jugadores no
+ * inician sesión; las cuentas (usuario y contraseña) son solo para administrar, desde el botón de la cuenta.
+ * Si el contenido aún no existe en GitHub, el propietario lo crea aquí con «Configurar».
  */
 public final class VaultLoginWindow {
     private VaultLoginWindow() {}
 
     public static void show(VaultContext ctx, Settings settings, mclauncher.db.VaultRepository published, Runnable onDone) {
-        JFrame f = new JFrame("Iniciar sesión");
+        JFrame f = new JFrame("Instance Launcher");
         f.setIconImages(Logo.windowIcons());
         f.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         f.addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) { System.exit(0); }
         });
 
-        CardLayout cards = new CardLayout();
-        JPanel body = new JPanel(cards);
-        body.setOpaque(false);
-
-        // --- cargando / error / sin contenido
-        JLabel info = new JLabel("Conectando con el servidor de contenido…");
+        JLabel info = new JLabel("Cargando las instancias…");
         info.setForeground(Theme.MUTED);
         JButton retry = Theme.outline("Reintentar");
-        JButton cont = Theme.primary("Configurar");
-        JPanel infoButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        infoButtons.setOpaque(false);
-        infoButtons.add(retry);
-        infoButtons.add(cont);
-        retry.setVisible(false);
-        cont.setVisible(false);
-        JPanel infoPanel = column(info, Box.createVerticalStrut(16), infoButtons);
-        body.add(infoPanel, "info");
-
-        // --- formulario
-        JTextField user = new JTextField(settings.vaultUser == null ? "" : settings.vaultUser);
-        JPasswordField pass = new JPasswordField();
-        Ui.style(pass, "showRevealButton: true");
-        JLabel error = new JLabel(" ");
-        error.setForeground(Theme.RED);
-        JButton enter = Theme.primary("Entrar");
-        JPanel form = column(field("Usuario", user), field("Contraseña", pass), error);
-        body.add(form, "form");
-
+        JButton setup = Theme.primary("Configurar");
         JButton exit = Theme.outline("Salir");
         exit.addActionListener(e -> System.exit(0));
+        retry.setVisible(false);
+        setup.setVisible(false);
+        exit.setVisible(false);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         buttons.setOpaque(false);
         buttons.add(exit);
-        buttons.add(enter);
-        enter.setVisible(false);
+        buttons.add(retry);
+        buttons.add(setup);
 
         JPanel root = new Starfield(new BorderLayout());
         JPanel header = new JPanel(new BorderLayout(16, 0));
@@ -85,60 +60,75 @@ public final class VaultLoginWindow {
         JPanel titles = new JPanel();
         titles.setOpaque(false);
         titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-        titles.add(Ui.style(new JLabel("Iniciar sesión"), "font: +12 bold"));
-        JLabel sub = new JLabel("Usa el usuario y la contraseña que te dio el organizador.");
-        sub.setForeground(Theme.MUTED);
-        titles.add(sub);
+        titles.add(Ui.style(new JLabel("Instance Launcher"), "font: +12 bold"));
+        titles.add(info);
         header.add(titles, BorderLayout.CENTER);
-        body.setBorder(BorderFactory.createEmptyBorder(0, 32, 0, 32));
         buttons.setBorder(BorderFactory.createEmptyBorder(10, 32, 24, 32));
         root.add(header, BorderLayout.NORTH);
-        root.add(body, BorderLayout.CENTER);
+        root.add(Box.createVerticalGlue(), BorderLayout.CENTER);
         root.add(buttons, BorderLayout.SOUTH);
         f.setContentPane(root);
-        f.getRootPane().setDefaultButton(enter);
-        f.setSize(520, 400);
+        f.setSize(520, 230);
         f.setResizable(false);
         f.setLocationRelativeTo(null);
 
-        int[] failures = {0};
-        long[] lockedUntil = {0};
-
         Runnable[] load = new Runnable[1];
         load[0] = () -> {
-            info.setText("Conectando con el servidor de contenido…");
+            info.setText("Cargando las instancias…");
             retry.setVisible(false);
-            cont.setVisible(false);
-            enter.setVisible(false);
-            cards.show(body, "info");
+            setup.setVisible(false);
+            exit.setVisible(false);
             Thread t = new Thread(() -> {
                 try {
                     Vault v = Vault.open(ctx.store);
-                    SwingUtilities.invokeLater(() -> {
-                        ctx.vault = v;
-                        if (!v.initialized()) {
-                            info.setText("<html><div style='width:380px'>Todavía no hay contenido en GitHub. Si eres el "
+                    if (!v.initialized()) {
+                        // Un repositorio privado sin token de lectura parece vacío: no ofrecer «Configurar» por error.
+                        String problem = ctx.store.accessProblem();
+                        if (problem != null) throw new java.io.IOException(problem);
+                        SwingUtilities.invokeLater(() -> {
+                            ctx.vault = v;
+                            info.setText("<html><div style='width:360px'>Todavía no hay contenido en GitHub. Si eres el "
                                     + "propietario, pulsa Configurar para crearlo.</div></html>");
-                            cont.setVisible(true);
-                        } else {
-                            cards.show(body, "form");
-                            enter.setVisible(true);
-                            (user.getText().isBlank() ? user : pass).requestFocusInWindow();
+                            setup.setVisible(true);
+                            exit.setVisible(true);
+                            f.setSize(520, 260);
+                        });
+                        return;
+                    }
+                    ctx.vault = v;
+                    // Sin cuenta: el contenido se abre con la llave del launcher.
+                    ctx.unlocked = v.unlockPublic();
+                    if (ctx.unlocked != null) {
+                        try {
+                            published.refresh();
+                        } catch (Exception ignored) {
+                            // se reintenta desde la ventana principal
                         }
+                    }
+                    // Token de lectura caducado (o repositorio ya no accesible): se ve la última copia guardada; se avisa.
+                    String stale = ctx.store.accessProblem();
+                    SwingUtilities.invokeLater(() -> {
+                        if (stale != null) {
+                            javax.swing.JOptionPane.showMessageDialog(f, stale + "\nSe muestra la última copia guardada en este PC.",
+                                    "Instancias", javax.swing.JOptionPane.WARNING_MESSAGE);
+                        }
+                        f.dispose();
+                        onDone.run();
                     });
                 } catch (Exception e) {
                     SwingUtilities.invokeLater(() -> {
-                        info.setText("<html><div style='width:380px'>No se pudo conectar: " + escape(e.getMessage())
-                                + "</div></html>");
+                        info.setText("<html><div style='width:360px'>No se pudo conectar: " + escape(e.getMessage()) + "</div></html>");
                         retry.setVisible(true);
+                        exit.setVisible(true);
+                        f.setSize(520, 260);
                     });
                 }
-            }, "abrir-boveda");
+            }, "abrir-contenido");
             t.setDaemon(true);
             t.start();
         };
         retry.addActionListener(e -> load[0].run());
-        cont.addActionListener(e -> {
+        setup.addActionListener(e -> {
             if (!VaultAdminUi.firstSetup(f, ctx)) return;
             try {
                 VaultAdminUi.busy(f, "Descargando las instancias…", published::refresh);
@@ -149,79 +139,12 @@ public final class VaultLoginWindow {
             onDone.run();
         });
 
-        enter.addActionListener(e -> {
-            long wait = lockedUntil[0] - System.currentTimeMillis();
-            if (wait > 0) {
-                error.setText("Demasiados intentos. Espera " + ((wait + 999) / 1000) + " s.");
-                return;
-            }
-            String name = user.getText().trim();
-            char[] pw = pass.getPassword();
-            enter.setEnabled(false);
-            error.setForeground(Theme.MUTED);
-            error.setText("Comprobando…");
-            Thread t = new Thread(() -> {
-                Vault.Unlocked u = null;
-                String problem = null;
-                try {
-                    u = ctx.vault.unlock(name, pw);
-                    if (u == null) problem = "Usuario o contraseña incorrectos.";
-                    else {
-                        ctx.unlocked = u;
-                        SwingUtilities.invokeLater(() -> error.setText("Descargando la lista de instancias…"));
-                        published.refresh();
-                    }
-                } catch (Exception ex) {
-                    ctx.unlocked = null;
-                    u = null;
-                    problem = ex.getMessage();
-                } finally {
-                    Arrays.fill(pw, '\0');
-                }
-                Vault.Unlocked ok = u;
-                String msg = problem;
-                SwingUtilities.invokeLater(() -> {
-                    enter.setEnabled(true);
-                    if (ok != null) {
-                        settings.vaultUser = name;
-                        try {
-                            SettingsStore.save(settings);
-                        } catch (Exception ignored) {
-                            // solo se recuerda el usuario
-                        }
-                        f.dispose();
-                        onDone.run();
-                    } else {
-                        failures[0]++;
-                        if (failures[0] >= 3) lockedUntil[0] = System.currentTimeMillis() + Math.min(60, 5L << (failures[0] - 3)) * 1000;
-                        error.setForeground(Theme.RED);
-                        error.setText(msg);
-                        pass.setText("");
-                        pass.requestFocusInWindow();
-                    }
-                });
-            }, "abrir-cuenta");
-            t.setDaemon(true);
-            t.start();
-        });
-
         f.setVisible(true);
         load[0].run();
     }
 
     private static String escape(String s) {
         return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
-    private static JPanel column(Component... cs) {
-        JPanel p = new JPanel();
-        p.setOpaque(false);
-        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        for (Component c : cs) {
-            if (c instanceof JComponent j) j.setAlignmentX(Component.LEFT_ALIGNMENT);
-            p.add(c);
-        }
-        return p;
     }
 
     static JComponent field(String label, JComponent input) {

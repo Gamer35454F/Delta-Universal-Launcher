@@ -4,3 +4,9 @@ out/
 .idea/
 *.iml
 run/
+
+# Llave del contenido para los jugadores: va solo dentro del .exe, nunca al repositorio
+src/main/resources/mclauncher/launcher.key
+
+# Token de GitHub de solo lectura para los jugadores: va dentro del .exe, nunca en el repositorio
+src/main/resources/mclauncher/reader.token

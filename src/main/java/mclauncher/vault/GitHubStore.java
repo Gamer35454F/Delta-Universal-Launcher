@@ -21,17 +21,36 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * Bóveda en un repositorio de GitHub. Los jugadores leen sin token (el contenido está cifrado); los administradores
+ * Bóveda en un repositorio de GitHub. Los jugadores leen sin token o con el de solo lectura ({@link ReaderToken}); los administradores
  * escriben con su propia sesión de GitHub, en un solo commit por operación. Lo leído se guarda en caché local
  * (cifrado como viene) para poder abrir el launcher sin conexión.
  */
 public final class GitHubStore implements VaultStore {
     private final VaultConfig cfg;
     private final Supplier<String> token;
+    /** Token de solo lectura (jugadores sin cuenta); null = se lee sin token. */
+    private final Supplier<String> readToken;
 
     public GitHubStore(VaultConfig cfg, Supplier<String> token) {
+        this(cfg, token, ReaderToken::get);
+    }
+
+    public GitHubStore(VaultConfig cfg, Supplier<String> token, Supplier<String> readToken) {
         this.cfg = cfg;
         this.token = token;
+        this.readToken = readToken;
+    }
+
+    /** El token para leer: el del administrador si hay sesión, si no el de solo lectura (o ninguno). */
+    private String anyToken() {
+        String t = token.get();
+        return t != null ? t : readToken.get();
+    }
+
+    /** Cabecera para git (info/refs) con el token de lectura: usuario cualquiera y el token como contraseña. */
+    private String gitAuth() {
+        String rt = anyToken();
+        return rt == null ? null : "Basic " + Base64.getEncoder().encodeToString(("launcher:" + rt).getBytes(StandardCharsets.UTF_8));
     }
 
     private String repoPath(String path) { return cfg.folder + "/" + path; }
@@ -41,33 +60,33 @@ public final class GitHubStore implements VaultStore {
     @Override public byte[] read(String path) throws IOException {
         String t = token.get();
         try {
-            GitHubApi.Response r;
             if (t != null) {
-                r = GitHubApi.send("GET", api("/contents/" + encPath(repoPath(path)) + "?ref=" + enc(cfg.branch)), t, null);
-                if (r.status() == 200) {
-                    JsonObject o = GitHubApi.obj(r.json());
-                    byte[] data;
-                    if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
-                        data = Base64.getMimeDecoder().decode(o.get("content").getAsString());
-                    } else {
-                        // Más de 1 MB: se pide por su blob.
-                        GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + o.get("sha").getAsString()), t, null);
-                        if (b.status() != 200) throw GitHubApi.error("No se pudo leer " + path, b);
-                        data = Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
-                    }
-                    cache(path, data);
-                    return data;
-                }
-                if (r.status() == 404) return null;
+                byte[] data = apiRead(path, t);
+                if (data != NOT_THERE) return data;
                 // Token que ya no vale (caducado o revocado): se lee como un jugador más.
             }
-            {
-                r = GitHubApi.get(cfg.rawBase + "/" + cfg.owner + "/" + cfg.repo + "/" + rawRef() + "/"
-                        + encPath(repoPath(path)) + "?t=" + System.currentTimeMillis() / 30_000);
+            String rt = readToken.get();
+            String url = cfg.rawBase + "/" + cfg.owner + "/" + cfg.repo + "/" + rawRef() + "/"
+                    + encPath(repoPath(path)) + "?t=" + System.currentTimeMillis() / 30_000;
+            GitHubApi.Response r = GitHubApi.get(url, rt == null ? null : "token " + rt);
+            if (r.status() == 200) {
+                cache(path, r.body());
+                return r.body();
+            }
+            if (rt != null && (r.status() == 404 || r.status() == 401 || r.status() == 403)) {
+                // Raw no aceptó el token (o el archivo no está): se pregunta a la API con el token de lectura.
+                byte[] data = apiRead(path, rt);
+                if (data != null && data != NOT_THERE) return data;
+                // 404 también es lo que da GitHub a un token sin acceso a un repositorio privado: se comprueba con git.
+                if (data == null && infoRefs().status() == 200) return null;
+                // El token de lectura no vale (caducado o revocado): si el repositorio es público, se lee sin él.
+                r = GitHubApi.get(url);
                 if (r.status() == 200) {
                     cache(path, r.body());
                     return r.body();
                 }
+                throw new IOException("No se puede leer el contenido de GitHub: el token de lectura de este launcher "
+                        + "caducó o fue revocado. Hace falta un launcher nuevo con otro token.");
             }
             if (r.status() == 404) return null;
             throw GitHubApi.error("No se pudo leer " + path, r);
@@ -76,6 +95,30 @@ public final class GitHubStore implements VaultStore {
             if (cached != null) return cached;
             throw e;
         }
+    }
+
+    /** Marca de «este token no sirve» (distinta de null, que es «no existe»). */
+    private static final byte[] NOT_THERE = new byte[0];
+
+    /** Lee por la API de contenidos con un token. null si no existe; {@link #NOT_THERE} si el token no vale. */
+    private byte[] apiRead(String path, String t) throws IOException {
+        GitHubApi.Response r = GitHubApi.send("GET", api("/contents/" + encPath(repoPath(path)) + "?ref=" + enc(cfg.branch)), t, null);
+        if (r.status() == 200) {
+            JsonObject o = GitHubApi.obj(r.json());
+            byte[] data;
+            if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
+                data = Base64.getMimeDecoder().decode(o.get("content").getAsString());
+            } else {
+                // Más de 1 MB: se pide por su blob.
+                GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + o.get("sha").getAsString()), t, null);
+                if (b.status() != 200) throw GitHubApi.error("No se pudo leer " + path, b);
+                data = Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
+            }
+            cache(path, data);
+            return data;
+        }
+        if (r.status() == 404) return null;
+        return NOT_THERE;
     }
 
     private volatile String pinnedSha;
@@ -91,7 +134,7 @@ public final class GitHubStore implements VaultStore {
         sha = head();
         if (sha != null) return sha;
         try {
-            GitHubApi.Response r = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), null, null);
+            GitHubApi.Response r = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), anyToken(), null);
             if (r.status() == 200) {
                 sha = GitHubApi.obj(r.json()).getAsJsonObject("object").get("sha").getAsString();
                 if (sha.matches("[0-9a-f]{40}|[0-9a-f]{64}")) { // SHA-1 o SHA-256
@@ -112,7 +155,7 @@ public final class GitHubStore implements VaultStore {
      */
     @Override public String head() {
         try {
-            GitHubApi.Response r = GitHubApi.get(cfg.webBase + "/" + cfg.owner + "/" + cfg.repo + ".git/info/refs?service=git-upload-pack");
+            GitHubApi.Response r = infoRefs();
             if (r.status() != 200) return null;
             String want = " refs/heads/" + cfg.branch;
             for (String line : new String(r.body(), StandardCharsets.ISO_8859_1).split("\n")) {
@@ -132,8 +175,36 @@ public final class GitHubStore implements VaultStore {
         return null;
     }
 
+    /** info/refs con el token (si hay); si el token no vale, se prueba sin él (repositorio público). */
+    private GitHubApi.Response infoRefs() throws IOException {
+        String url = cfg.webBase + "/" + cfg.owner + "/" + cfg.repo + ".git/info/refs?service=git-upload-pack";
+        String auth = gitAuth();
+        GitHubApi.Response r = GitHubApi.get(url, auth);
+        if (auth != null && r.status() != 200) r = GitHubApi.get(url);
+        return r;
+    }
+
+    /**
+     * Por qué no se puede leer el repositorio (privado sin token de lectura, token caducado, no existe), o null si se
+     * puede. Sin conexión también devuelve null: entonces se usa la copia guardada.
+     */
+    public String accessProblem() {
+        try {
+            GitHubApi.Response r = infoRefs();
+            if (r.status() == 200) return null;
+            if (r.status() == 401 || r.status() == 403 || r.status() == 404) {
+                return readToken.get() == null
+                        ? "No se puede leer " + cfg.fullName() + ": el repositorio es privado (o no existe) y este launcher no lleva token de lectura."
+                        : "No se puede leer " + cfg.fullName() + ": el token de lectura de este launcher caducó, fue revocado o no tiene acceso a ese repositorio.";
+            }
+            return null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     @Override public List<String> list(String prefix) throws IOException {
-        GitHubApi.Response r = GitHubApi.send("GET", api("/git/trees/" + enc(cfg.branch) + "?recursive=1"), token.get(), null);
+        GitHubApi.Response r = GitHubApi.send("GET", api("/git/trees/" + enc(cfg.branch) + "?recursive=1"), anyToken(), null);
         if (r.status() == 401) r = GitHubApi.send("GET", api("/git/trees/" + enc(cfg.branch) + "?recursive=1"), null, null);
         if (r.status() == 404 || r.status() == 409) return new ArrayList<>();
         if (r.status() != 200) throw GitHubApi.error("No se pudo listar el repositorio", r);

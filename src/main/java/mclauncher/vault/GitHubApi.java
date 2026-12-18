@@ -109,9 +109,30 @@ final class GitHubApi {
         return execute(req, url);
     }
 
+    /** Sin seguir redirecciones: una petición con token no se reenvía nunca a otro sitio. */
+    private static final HttpClient NO_REDIRECT = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(Duration.ofSeconds(20))
+            .build();
+
+    /**
+     * GET con una cabecera Authorization ya formada (token de lectura en raw.githubusercontent.com o en git info/refs).
+     * Sin cabecera es lo mismo que {@link #get(String)}.
+     */
+    static Response get(String url, String authorization) throws IOException {
+        if (authorization == null) return get(url);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).header("User-Agent", UA)
+                .header("Authorization", authorization).timeout(Duration.ofMinutes(5)).GET().build();
+        return execute(NO_REDIRECT, req, url);
+    }
+
     private static Response execute(HttpRequest req, String url) throws IOException {
+        return execute(CLIENT, req, url);
+    }
+
+    private static Response execute(HttpClient client, HttpRequest req, String url) throws IOException {
         try {
-            HttpResponse<byte[]> res = CLIENT.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> res = client.send(req, HttpResponse.BodyHandlers.ofByteArray());
             return new Response(res.statusCode(), res.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -65,6 +65,11 @@ public final class Vault {
         String userSalt;
         int iterations = VaultCrypto.PBKDF2_ITERATIONS;
         List<User> users = new ArrayList<>();
+        /**
+         * K cifrada con la llave del launcher (archivo launcher.key, solo en el ejecutable, no en el código): así
+         * los jugadores ven el contenido sin cuenta. Las cuentas son solo para administrar.
+         */
+        String launcherKey;
     }
 
     static final class User {
@@ -165,6 +170,7 @@ public final class Vault {
         byte[] adminKey = VaultCrypto.random(32);
         try {
             a.users.add(newUser(a, k, adminKey, username.trim(), Role.OWNER, password));
+            a.launcherKey = wrapForLauncher(a, k, a.keyVersion);
             Manifest m = new Manifest();
             m.publishedAt = System.currentTimeMillis();
             m.publishedBy = username.trim();
@@ -177,6 +183,65 @@ public final class Vault {
             throw new IOException(e.getMessage(), e);
         }
         return open(writer);
+    }
+
+    // ------------------------------------------------------------------ acceso sin cuenta (jugadores)
+
+    /** Llave del launcher (32 bytes), incluida en el ejecutable; null si este launcher se compiló sin ella. */
+    static byte[] launcherSecret() {
+        try (var in = Vault.class.getResourceAsStream("/mclauncher/launcher.key")) {
+            if (in == null) return null;
+            byte[] k = VaultCrypto.unb64(new String(in.readAllBytes(), StandardCharsets.US_ASCII).trim());
+            return k.length == 32 ? k : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static byte[] launcherKek(Accounts a) throws GeneralSecurityException {
+        byte[] secret = launcherSecret();
+        if (secret == null) throw new GeneralSecurityException("Este launcher no tiene la llave del contenido.");
+        return VaultCrypto.hmac(secret, "launcher:" + a.userSalt);
+    }
+
+    private static String wrapForLauncher(Accounts a, byte[] k, int keyVersion) throws GeneralSecurityException {
+        return launcherSecret() == null ? null : VaultCrypto.b64(VaultCrypto.encrypt(launcherKek(a), k, "launcher:v" + keyVersion));
+    }
+
+    /** Abre el contenido sin cuenta (como jugador). null si aún no se activó o este launcher no tiene la llave. */
+    public Unlocked unlockPublic() {
+        Accounts a = accounts;
+        if (a == null || a.launcherKey == null) return null;
+        try {
+            byte[] k = VaultCrypto.decrypt(launcherKek(a), VaultCrypto.unb64(a.launcherKey), "launcher:v" + a.keyVersion);
+            return new Unlocked(k, a.keyVersion, null, Role.PLAYER, null, a.adminVersion);
+        } catch (GeneralSecurityException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Vuelve a leer las cuentas (tras un cambio de claves) y abre el contenido sin cuenta. */
+    public Unlocked reopenPublic() throws IOException {
+        reload();
+        return unlockPublic();
+    }
+
+    /** true si los jugadores de este launcher ya pueden ver el contenido sin cuenta. */
+    public boolean publicAccess() { return unlockPublic() != null; }
+
+    /** Activa (o repara, si cambió la llave del launcher) el acceso sin cuenta. Solo administradores. */
+    public void enablePublicAccess(Unlocked u) throws IOException {
+        requireAdmin(u);
+        reload();
+        checkKey(u);
+        try {
+            String wrapped = wrapForLauncher(accounts, u.key(), accounts.keyVersion);
+            if (wrapped == null) throw new IOException("Este launcher se compiló sin la llave del contenido (launcher.key).");
+            accounts.launcherKey = wrapped;
+            store.commit(Map.of(ACCOUNTS, accountsJson(accounts)), List.of(), "Actualizar contenido");
+        } catch (GeneralSecurityException e) {
+            throw new IOException(e.getMessage(), e);
+        }
     }
 
     /** Comprueba usuario y contraseña. Devuelve la cuenta abierta, o null si no son correctos. */
@@ -311,7 +376,7 @@ public final class Vault {
             byte[] plain = blob(u, id);
             String id2 = blobId(k2, plain);
             renamed.put(id, id2);
-            puts.put(FILES + id2 + ".bin", VaultCrypto.encrypt(k2, plain, "blob:" + id2));
+            storeBlob(puts, id2, VaultCrypto.encrypt(k2, plain, "blob:" + id2));
         }
         for (Instance inst : m.instances) {
             for (PackFile f : inst.files) if (f.source == PackFile.Source.LOCAL && f.localFile != null) f.localFile = renamed.get(f.localFile);
@@ -327,6 +392,7 @@ public final class Vault {
         }
         accounts.keyVersion = v2;
         accounts.adminVersion = av2;
+        accounts.launcherKey = wrapForLauncher(accounts, k2, v2);
         m.publishedAt = System.currentTimeMillis();
         m.publishedBy = u.username();
         puts.put(MANIFEST, encryptManifest(k2, v2, m));
@@ -356,10 +422,67 @@ public final class Vault {
         }
     }
 
-    public byte[] blob(Unlocked u, String id) throws IOException {
-        if (id == null || !id.matches("[0-9a-f]{32}")) throw new IOException("Archivo no válido en el contenido");
+    /** Tamaño máximo de un archivo propio (sin cifrar). */
+    public static final long MAX_FILE = 95L * 1024 * 1024;
+    /**
+     * Los archivos cifrados de más de esto se guardan en trozos: la API de GitHub rechaza subidas muy grandes
+     * («input too large»), y así ningún archivo del repositorio pasa de este tamaño.
+     */
+    static final int PART = 16 * 1024 * 1024;
+    /** Cabecera de {@code files/<id>.bin} cuando el archivo va en trozos ({@code files/<id>.p0}, {@code .p1}...). */
+    private static final byte[] PARTS_MAGIC = "DULPARTS1\n".getBytes(StandardCharsets.US_ASCII);
+
+    /** Pone en {@code puts} un archivo ya cifrado: entero, o en trozos con una cabecera que dice cuántos son. */
+    static void storeBlob(Map<String, byte[]> puts, String id, byte[] enc) {
+        if (enc.length <= PART) {
+            puts.put(FILES + id + ".bin", enc);
+            return;
+        }
+        int n = (enc.length + PART - 1) / PART;
+        for (int i = 0; i < n; i++) {
+            puts.put(FILES + id + ".p" + i, Arrays.copyOfRange(enc, i * PART, Math.min(enc.length, (i + 1) * PART)));
+        }
+        // La cabecera al final: se sube después de los trozos (el progreso cuenta el archivo al subir la cabecera).
+        puts.put(FILES + id + ".bin", (new String(PARTS_MAGIC, StandardCharsets.US_ASCII) + n + "\n" + enc.length + "\n")
+                .getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** El archivo cifrado tal como está en el repositorio, uniendo los trozos si los tiene. */
+    private byte[] readBlob(String id) throws IOException {
         byte[] raw = store.read(FILES + id + ".bin");
         if (raw == null) throw new IOException("Falta un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
+        if (raw.length > 64 || raw.length < PARTS_MAGIC.length
+                || !Arrays.equals(Arrays.copyOf(raw, PARTS_MAGIC.length), PARTS_MAGIC)) return raw;
+        String[] head = new String(raw, StandardCharsets.US_ASCII).split("\n");
+        int n;
+        long total;
+        try {
+            n = Integer.parseInt(head[1].trim());
+            total = Long.parseLong(head[2].trim());
+        } catch (RuntimeException e) {
+            throw new IOException("Archivo del contenido dañado.");
+        }
+        if (n < 1 || n > 64 || total < 0 || total > (long) n * PART) throw new IOException("Archivo del contenido dañado.");
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream((int) total);
+        for (int i = 0; i < n; i++) {
+            byte[] part = store.read(FILES + id + ".p" + i);
+            if (part == null) throw new IOException("Falta un trozo de un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
+            out.write(part);
+        }
+        if (out.size() != total) throw new IOException("Archivo del contenido dañado.");
+        return out.toByteArray(); // AES-GCM comprueba después que no se cambió nada
+    }
+
+    /** Id del archivo al que pertenece una ruta de {@code files/} (sirve para la cabecera y para sus trozos). */
+    private static String blobOf(String path) {
+        String name = path.startsWith(FILES) ? path.substring(FILES.length()) : path;
+        int dot = name.indexOf('.');
+        return dot < 0 ? name : name.substring(0, dot);
+    }
+
+    public byte[] blob(Unlocked u, String id) throws IOException {
+        if (id == null || !id.matches("[0-9a-f]{32}")) throw new IOException("Archivo no válido en el contenido");
+        byte[] raw = readBlob(id);
         try {
             return VaultCrypto.decrypt(u.key(), raw, "blob:" + id);
         } catch (GeneralSecurityException e) {
@@ -398,19 +521,24 @@ public final class Vault {
             m.publishedBy = u.username();
             try {
                 Set<String> existing = new HashSet<>(store.list(FILES));
-                Set<String> used = new HashSet<>();
-                for (String id : referencedBlobs(m)) used.add(FILES + id + ".bin");
+                Set<String> used = new HashSet<>(referencedBlobs(m)); // ids
                 Map<String, byte[]> puts = new LinkedHashMap<>();
                 for (Map.Entry<String, byte[]> e : blobs.entrySet()) {
-                    String path = FILES + e.getKey() + ".bin";
-                    if (used.contains(path) && !existing.contains(path)) puts.put(path, VaultCrypto.encrypt(u.key(), e.getValue(), "blob:" + e.getKey()));
+                    String id = e.getKey();
+                    if (!used.contains(id) || existing.contains(FILES + id + ".bin")) continue;
+                    if (e.getValue().length > MAX_FILE) {
+                        throw new IOException("El archivo pesa " + (e.getValue().length / (1024 * 1024)) + " MB: el máximo es "
+                                + (MAX_FILE / (1024 * 1024)) + " MB.");
+                    }
+                    storeBlob(puts, id, VaultCrypto.encrypt(u.key(), e.getValue(), "blob:" + id));
                 }
-                for (String path : used) {
-                    if (!existing.contains(path) && !puts.containsKey(path)) throw new IOException("Falta el contenido de un archivo al guardar.");
+                for (String id : used) {
+                    if (!existing.contains(FILES + id + ".bin") && !puts.containsKey(FILES + id + ".bin")) throw new IOException("Falta el contenido de un archivo al guardar.");
                 }
                 puts.put(MANIFEST, encryptManifest(u.key(), u.keyVersion(), m));
                 List<String> deletes = new ArrayList<>();
-                for (String e : existing) if (!used.contains(e)) deletes.add(e);
+                // Se borra todo lo de un archivo que ya no usa nadie, también sus trozos (files/<id>.bin y .pN).
+                for (String e : existing) if (!used.contains(blobOf(e))) deletes.add(e);
                 store.commit(puts, deletes, message, uploaded == null ? null : p -> {
                     if (p.startsWith(FILES) && p.endsWith(".bin")) uploaded.accept(p.substring(FILES.length(), p.length() - 4));
                 });
