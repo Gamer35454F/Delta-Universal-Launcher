@@ -227,6 +227,8 @@ public final class Updater {
     }
 
     public static void log(String line) {
+        // Sin direcciones ni nombre del servidor (como el registro del launcher).
+        if (line.toLowerCase(java.util.Locale.ROOT).contains("git")) line = mclauncher.util.Http.scrub(line);
         try {
             Files.createDirectories(dir());
             Path f = dir().resolve("update.log");

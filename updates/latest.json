@@ -1,9 +1,9 @@
 {
-  "build": 6,
-  "version": "0.3.5",
-  "file": "launcher-6.jar",
-  "sha256": "3222ba06e1978af219292704eaedb03e1b1ecca90691d3b6d4b3f87352e500fb",
-  "size": 4256103,
+  "build": 7,
+  "version": "0.3.6",
+  "file": "launcher-7.jar",
+  "sha256": "59fdbfcb4021f8b54a51bcde2bc1155ddbb9e6253d315821c82a7dfa69a71e93",
+  "size": 4257032,
   "date": "2026-12-18",
-  "notes": "Arregla «Modified FancyMenu jar found!»: FancyMenu conserva su nombre y descripción, y los mods que usan sus propias imágenes ya no las pierden. Pulsa Reparar en la instancia."
+  "notes": "Mensajes de error y registro más claros, sin direcciones del servidor."
 }

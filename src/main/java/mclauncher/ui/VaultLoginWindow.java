@@ -87,7 +87,7 @@ public final class VaultLoginWindow {
                         if (problem != null) throw new java.io.IOException(problem);
                         SwingUtilities.invokeLater(() -> {
                             ctx.vault = v;
-                            info.setText("<html><div style='width:360px'>Todavía no hay contenido en GitHub. Si eres el "
+                            info.setText("<html><div style='width:360px'>Todavía no hay contenido. Si eres el "
                                     + "propietario, pulsa Configurar para crearlo.</div></html>");
                             setup.setVisible(true);
                             exit.setVisible(true);

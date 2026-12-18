@@ -86,8 +86,8 @@ public final class GitHubStore implements VaultStore {
                     cache(path, r.body());
                     return r.body();
                 }
-                throw new IOException("No se puede leer el contenido de GitHub: el token de lectura de este launcher "
-                        + "caducó o fue revocado. Hace falta un launcher nuevo con otro token.");
+                throw new IOException("No se puede leer el contenido: este launcher ya no tiene acceso. "
+                        + "Hace falta una versión nueva del launcher.");
             }
             if (r.status() == 404) return null;
             throw GitHubApi.error("No se pudo leer " + path, r);
@@ -298,7 +298,7 @@ public final class GitHubStore implements VaultStore {
 
         JsonArray tree = new JsonArray();
         for (Map.Entry<String, byte[]> e : puts.entrySet()) {
-            if (e.getValue().length > 95L * 1024 * 1024) throw new IOException("Un archivo pasa de 95 MB y GitHub no lo admite: " + e.getKey());
+            if (e.getValue().length > 95L * 1024 * 1024) throw new IOException("Un archivo pasa de 95 MB (el máximo): " + e.getKey());
             JsonObject blob = new JsonObject();
             blob.addProperty("content", Base64.getEncoder().encodeToString(e.getValue()));
             blob.addProperty("encoding", "base64");

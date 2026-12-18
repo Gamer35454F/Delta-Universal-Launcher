@@ -108,7 +108,7 @@ public final class Vault {
 
     /** La clave del contenido cambió (se quitó a alguien): hay que volver a iniciar sesión. */
     public static final class KeyChangedException extends IOException {
-        KeyChangedException() { super("No se pudo descifrar el contenido descargado de GitHub. Cierra y vuelve a abrir el launcher; si sigue pasando, envía el registro (Ajustes) al administrador."); }
+        KeyChangedException() { super("No se pudo descifrar el contenido descargado. Cierra y vuelve a abrir el launcher; si sigue pasando, envía el registro (Ajustes) al administrador."); }
     }
 
     private final VaultStore store;
@@ -575,7 +575,7 @@ public final class Vault {
             inst.banner = banner == null ? null : putBlob(u, Files.readAllBytes(banner), blobs);
             copies.add(inst);
         }
-        l.status("Subiendo a GitHub...");
+        l.status("Subiendo...");
         return edit(u, m -> {
             for (Instance c : copies) {
                 m.instances.removeIf(i -> i.id.equals(c.id));

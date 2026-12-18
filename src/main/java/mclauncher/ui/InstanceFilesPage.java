@@ -1628,7 +1628,7 @@ final class InstanceFilesPage extends JPanel {
         }
         refreshAll();
         if (editing != null) openInViewer(editing);
-        setStatus("Actualizado desde GitHub");
+        setStatus("Actualizado");
     }
 
     private void setStatus(String s) { statusLabel.setText(s); }

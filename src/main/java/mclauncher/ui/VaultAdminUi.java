@@ -373,7 +373,7 @@ final class VaultAdminUi {
         remove.setVisible(isOwner);
         JDialog d = dialog(owner, "Cuentas", "Cuentas de administrador",
                 "Los jugadores no necesitan cuenta. Estas cuentas son para editar las instancias: se entra con el "
-                        + "usuario y la contraseña en el botón de abajo de la barra lateral. En GitHub no se ven ni los "
+                        + "usuario y la contraseña en el botón de abajo de la barra lateral. En el contenido publicado no se ven ni los "
                         + "nombres ni las contraseñas. Solo el propietario añade o quita administradores.",
                 scroll, row(close, remove, addAdmin));
         Runnable load = () -> {
@@ -454,7 +454,7 @@ final class VaultAdminUi {
             return;
         }
         try {
-            busy(owner, "Creando la cuenta y guardándola en GitHub…", () -> {
+            busy(owner, "Creando la cuenta…", () -> {
                 ctx.vault.addAccount(ctx.admin.require(), name.trim(), chars, role);
                 return null;
             });

@@ -1419,7 +1419,7 @@ public class MainWindow extends JFrame {
             created.mcVersion = "1.21.1";
             if (!new InstanceGeneralDialog(this, repo, created, true).showDialog()) return;
             try {
-                store("Guardando en GitHub…", () -> repo.save(created));
+                store("Guardando…", () -> repo.save(created));
             } catch (Exception e) {
                 Ui.error(this, "No se pudo crear la instancia", e);
                 return;
@@ -1448,7 +1448,7 @@ public class MainWindow extends JFrame {
         if (r != JOptionPane.YES_OPTION) return;
         try {
             if (settings.instances.containsKey(inst.id)) OfficialLauncher.removeProfile(settings.minecraftRoot(), inst);
-            store("Borrando de GitHub…", () -> repo.delete(inst.id));
+            store("Borrando…", () -> repo.delete(inst.id));
             settings.instances.remove(inst.id);
             SettingsStore.save(settings);
         } catch (Exception e) {
@@ -1566,7 +1566,7 @@ public class MainWindow extends JFrame {
                             + "Cierra y vuelve a abrir el launcher para entrar de nuevo.", "Contenido", JOptionPane.INFORMATION_MESSAGE);
                 });
             } catch (IOException e) {
-                log("No se pudo comprobar si hay cambios en GitHub: " + e.getMessage());
+                log("No se pudo comprobar si hay cambios: " + e.getMessage());
             } finally {
                 refreshing = false;
             }
@@ -1595,12 +1595,12 @@ public class MainWindow extends JFrame {
         accounts.addActionListener(e -> VaultAdminUi.accounts(this, vault));
         menu.add(accounts);
         if (s.role == mclauncher.vault.Vault.Role.OWNER) {
-            JMenuItem token = new JMenuItem("Token de GitHub…");
+            JMenuItem token = new JMenuItem("Token de acceso…");
             token.addActionListener(e -> VaultAdminUi.changeToken(this, vault, null));
             menu.add(token);
         }
         if (hasOldLocal()) {
-            JMenuItem up = new JMenuItem("Subir a GitHub las instancias guardadas en este PC…");
+            JMenuItem up = new JMenuItem("Subir las instancias guardadas en este PC…");
             up.addActionListener(e -> uploadOldLocal());
             menu.add(up);
         }
@@ -1613,7 +1613,7 @@ public class MainWindow extends JFrame {
 
     private void vaultLogin() {
         if (vault.vault == null || !vault.vault.initialized()) {
-            JOptionPane.showMessageDialog(this, "El contenido todavía no está configurado en GitHub.\n"
+            JOptionPane.showMessageDialog(this, "El contenido todavía no está configurado.\n"
                     + "Cierra y abre el launcher: el propietario lo configura desde la pantalla de inicio.", "Administrar",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -1665,7 +1665,7 @@ public class MainWindow extends JFrame {
         reload();
         if (expired) {
             JOptionPane.showMessageDialog(this, "La sesión de administrador se cerró tras 5 minutos sin actividad.\n"
-                    + "Lo que ya habías guardado está en GitHub.", "Sesión de administrador", JOptionPane.INFORMATION_MESSAGE);
+                    + "Lo que ya habías guardado no se pierde.", "Sesión de administrador", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -1688,12 +1688,12 @@ public class MainWindow extends JFrame {
         }
         StringBuilder names = new StringBuilder();
         for (Instance i : old) names.append("\n  • ").append(i.name);
-        int r = JOptionPane.showConfirmDialog(this, "Se subirán cifradas a GitHub estas instancias guardadas en este PC:" + names
-                        + "\n\nSi ya existen en GitHub (mismo id), se reemplazan. ¿Subir?", "Subir instancias",
+        int r = JOptionPane.showConfirmDialog(this, "Se subirán cifradas estas instancias guardadas en este PC:" + names
+                        + "\n\nSi ya existen (mismo id), se reemplazan. ¿Subir?", "Subir instancias",
                 JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
         if (r != JOptionPane.YES_OPTION) return;
         try {
-            VaultAdminUi.busy(this, "Cifrando y subiendo a GitHub…", () -> {
+            VaultAdminUi.busy(this, "Cifrando y subiendo…", () -> {
                 vault.manifest = vault.vault.uploadLocal(vault.admin.require(), oldLocal, ProgressListener.NONE);
                 published.refresh();
                 return null;
@@ -1704,7 +1704,7 @@ public class MainWindow extends JFrame {
         }
         reload();
         int del = JOptionPane.showConfirmDialog(this, "Subidas. ¿Borrar ya las copias de este PC?\n"
-                + "(Las instancias se leen de GitHub; estas copias no se usan.)", "Subir instancias", JOptionPane.YES_NO_OPTION);
+                + "(Las instancias se leen en línea; estas copias no se usan.)", "Subir instancias", JOptionPane.YES_NO_OPTION);
         if (del == JOptionPane.YES_OPTION) {
             try {
                 for (Instance i : old) oldLocal.delete(i.id);
@@ -1763,7 +1763,7 @@ public class MainWindow extends JFrame {
             List<String> lines = Files.readAllLines(f, StandardCharsets.UTF_8);
             List<String> kept = new ArrayList<>();
             for (String line : lines) {
-                if (OLD_LOG_NOISE.stream().noneMatch(line::contains)) kept.add(line.replaceFirst("  Se guardaron \\d+ archivos en ", "  Copia de seguridad de lo retirado: "));
+                if (OLD_LOG_NOISE.stream().noneMatch(line::contains)) kept.add(noServer(line.replaceFirst("  Se guardaron \\d+ archivos en ", "  Copia de seguridad de lo retirado: ")));
             }
             if (!kept.equals(lines)) Files.write(f, kept, StandardCharsets.UTF_8);
         } catch (IOException | RuntimeException ignored) {
@@ -1771,7 +1771,13 @@ public class MainWindow extends JFrame {
         }
     }
 
+    /** El registro nunca dice dónde está el contenido (direcciones ni nombre del servidor). */
+    private static String noServer(String line) {
+        return line.toLowerCase(java.util.Locale.ROOT).contains("git") ? mclauncher.util.Http.scrub(line) : line;
+    }
+
     private synchronized void log(String line) {
+        line = noServer(line);
         try {
             Files.createDirectories(AppPaths.logs());
             Files.writeString(AppPaths.logs().resolve("launcher.log"),

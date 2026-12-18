@@ -30,7 +30,7 @@ final class GitHubApi {
             try {
                 return Json.parse(new String(body, StandardCharsets.UTF_8));
             } catch (RuntimeException e) {
-                throw new IOException("Respuesta no válida de GitHub (HTTP " + status + ")");
+                throw new IOException("Respuesta no válida del servidor (HTTP " + status + ")");
             }
         }
 
@@ -83,7 +83,7 @@ final class GitHubApi {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Cancelado");
         } catch (IOException e) {
-            throw new IOException("Sin conexión con GitHub (" + URI.create(url).getHost() + "): " + e.getMessage(), e);
+            throw new IOException("Sin conexión con el servidor" + (e.getMessage() == null ? "" : ": " + scrub(e.getMessage())), e);
         }
     }
 
@@ -138,32 +138,38 @@ final class GitHubApi {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Cancelado");
         } catch (IOException e) {
-            throw new IOException("Sin conexión con GitHub (" + URI.create(url).getHost() + "): " + e.getMessage(), e);
+            throw new IOException("Sin conexión con el servidor" + (e.getMessage() == null ? "" : ": " + scrub(e.getMessage())), e);
         }
     }
 
     /** Mensaje de error legible a partir de una respuesta de GitHub. */
+    /**
+     * Quita de un mensaje lo que diga dónde está el contenido (direcciones web, nombres de servidor): los jugadores
+     * solo ven «el servidor».
+     */
+    static String scrub(String s) { return mclauncher.util.Http.scrub(s); }
+
     static IOException error(String what, Response r) {
         String msg = "";
         try {
             JsonElement j = r.json();
-            if (j.isJsonObject() && j.getAsJsonObject().has("message")) msg = j.getAsJsonObject().get("message").getAsString();
+            if (j.isJsonObject() && j.getAsJsonObject().has("message")) msg = scrub(j.getAsJsonObject().get("message").getAsString());
         } catch (IOException ignored) {
             // sin mensaje
         }
         String hint = switch (r.status()) {
-            case 401 -> " La sesión de GitHub no es válida o caducó.";
+            case 401 -> " El acceso no es válido o caducó.";
             case 403 -> " Tu cuenta no tiene permiso para esto.";
             case 404 -> " No se encontró (o tu cuenta no tiene acceso).";
             case 409 -> " Hubo un cambio a la vez; vuelve a intentarlo.";
-            case 422 -> " GitHub rechazó los datos.";
+            case 422 -> " El servidor rechazó los datos.";
             default -> "";
         };
         return new IOException(what + ": HTTP " + r.status() + (msg.isEmpty() ? "" : " (" + msg + ")") + "." + hint);
     }
 
     static JsonObject obj(JsonElement e) throws IOException {
-        if (e == null || !e.isJsonObject()) throw new IOException("Respuesta inesperada de GitHub");
+        if (e == null || !e.isJsonObject()) throw new IOException("Respuesta inesperada del servidor");
         return e.getAsJsonObject();
     }
 }

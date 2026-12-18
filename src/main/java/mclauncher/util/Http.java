@@ -26,6 +26,33 @@ public final class Http {
 
     private Http() {}
 
+    /**
+     * Cómo se nombra una dirección en los mensajes: solo el sitio, nunca la ruta (diría qué mod es), y nada que
+     * diga dónde está el contenido del launcher.
+     */
+    static String where(String url) {
+        try {
+            String host = java.net.URI.create(url).getHost();
+            if (host == null || host.toLowerCase(java.util.Locale.ROOT).contains("git")) return "el servidor";
+            return host;
+        } catch (RuntimeException e) {
+            return "el servidor";
+        }
+    }
+
+    /** Quita de un mensaje direcciones web y nombres de servidor de GitHub (los jugadores no deben verlos). */
+    public static String scrub(String s) {
+        if (s == null) return "";
+        String out = s.replaceAll("(?i)\\bhttps?://[^\\s)]+", "")
+                .replaceAll("(?i)([\\w-]+\\.)*[\\w-]*git[\\w-]*(\\.[\\w-]+)+", "")
+                .replaceAll("\\(\\s*\\)", "")
+                .replaceAll("(?i)\\bgit\\s*hub\\b", "el servidor")
+                .replaceAll(":\\s*null\\b", "")
+                .replaceAll("\\s+([:,.)])", "$1")
+                .replaceAll("\\s{2,}", " ").trim();
+        return out.replaceAll("[\\s(:;,.-]+$", "").trim();
+    }
+
     private static HttpRequest request(String url) {
         return HttpRequest.newBuilder(URI.create(url))
                 .header("User-Agent", USER_AGENT)
@@ -39,13 +66,13 @@ public final class Http {
             try {
                 HttpResponse<String> res = CLIENT.send(request(url), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (res.statusCode() == 200) return res.body();
-                last = new IOException("HTTP " + res.statusCode() + " al pedir " + url);
+                last = new IOException("HTTP " + res.statusCode() + " al pedir " + where(url));
                 if (res.statusCode() == 404) break;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("Cancelado");
             } catch (IOException e) {
-                last = new IOException("Error de red con " + url + ": " + e.getMessage(), e);
+                last = new IOException("Error de red con " + where(url) + ": " + scrub(e.getMessage()), e);
             }
             backoff(attempt);
         }
@@ -56,13 +83,13 @@ public final class Http {
         try {
             return Json.parse(getString(url));
         } catch (RuntimeException e) {
-            throw new IOException("Respuesta JSON inválida de " + url, e);
+            throw new IOException("Respuesta JSON inválida de " + where(url), e);
         }
     }
 
     public static JsonObject getJsonObject(String url) throws IOException {
         JsonElement el = getJson(url);
-        if (!el.isJsonObject()) throw new IOException("Se esperaba un objeto JSON de " + url);
+        if (!el.isJsonObject()) throw new IOException("Se esperaba un objeto JSON de " + where(url));
         return el.getAsJsonObject();
     }
 
@@ -79,15 +106,15 @@ public final class Http {
             try {
                 HttpResponse<String> res = CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (res.statusCode() == 200) return Json.parse(res.body());
-                last = new IOException("HTTP " + res.statusCode() + " al pedir " + url);
+                last = new IOException("HTTP " + res.statusCode() + " al pedir " + where(url));
                 if (res.statusCode() >= 400 && res.statusCode() < 500) break;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("Cancelado");
             } catch (IOException e) {
-                last = new IOException("Error de red con " + url + ": " + e.getMessage(), e);
+                last = new IOException("Error de red con " + where(url) + ": " + scrub(e.getMessage()), e);
             } catch (RuntimeException e) {
-                throw new IOException("Respuesta JSON inválida de " + url, e);
+                throw new IOException("Respuesta JSON inválida de " + where(url), e);
             }
             backoff(attempt);
         }
@@ -107,12 +134,12 @@ public final class Http {
             try {
                 HttpResponse<Path> res = CLIENT.send(request(url), HttpResponse.BodyHandlers.ofFile(tmp));
                 if (res.statusCode() != 200) {
-                    last = new IOException("HTTP " + res.statusCode() + " al descargar " + url);
+                    last = new IOException("HTTP " + res.statusCode() + " al descargar " + where(url));
                     if (res.statusCode() == 404) break;
                 } else if (size > 0 && Files.size(tmp) != size) {
-                    last = new IOException("Tamaño incorrecto en " + url + " (" + Files.size(tmp) + " de " + size + ")");
+                    last = new IOException("Tamaño incorrecto en " + where(url) + " (" + Files.size(tmp) + " de " + size + ")");
                 } else if (sha1 != null && !sha1.isBlank() && !sha1.equalsIgnoreCase(Hashing.sha1(tmp))) {
-                    last = new IOException("El sha1 no coincide en " + url);
+                    last = new IOException("El sha1 no coincide en " + where(url));
                 } else {
                     Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
                     return;
@@ -122,7 +149,7 @@ public final class Http {
                 Files.deleteIfExists(tmp);
                 throw new InterruptedIOException("Cancelado");
             } catch (IOException e) {
-                last = new IOException("Error de red con " + url + ": " + e.getMessage(), e);
+                last = new IOException("Error de red con " + where(url) + ": " + scrub(e.getMessage()), e);
             }
             Files.deleteIfExists(tmp);
             backoff(attempt);
