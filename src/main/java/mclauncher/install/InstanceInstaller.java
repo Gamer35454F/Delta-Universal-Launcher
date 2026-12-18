@@ -1,7 +1,6 @@
 package mclauncher.install;
 
 import mclauncher.db.InstanceRepository;
-import mclauncher.mc.MinecraftRoot;
 import mclauncher.model.Instance;
 import mclauncher.model.Settings;
 import mclauncher.model.SettingsStore;
@@ -17,8 +16,7 @@ import java.util.List;
 /**
  * Instala una instancia en la carpeta que eligió el jugador. El juego lo inicia el jugador
  * desde su propio launcher (CurseForge, Modrinth, Prism, oficial...).
- * Los loaders (Fabric, Forge, NeoForge) no se instalan: el jugador debe tenerlos ya ({@link LoaderCheck}).
- * Opcional: crear un perfil en el launcher oficial con el loader que ya tiene.
+ * Solo se copian los archivos: ni Minecraft ni el loader (Fabric, Forge, NeoForge) se instalan ni se comprueban.
  */
 public final class InstanceInstaller {
     private InstanceInstaller() {}
@@ -56,31 +54,13 @@ public final class InstanceInstaller {
 
         TargetDetector.Target target = TargetDetector.detect(gameDir, settings.minecraftRoot());
         l.log("Carpeta: " + gameDir + " (" + target.describe() + ")");
+        List<String> found = GameFolder.found(gameDir);
+        l.log(found.isEmpty() ? "La carpeta no tenía carpetas de Minecraft: se crean las que hagan falta."
+                : "Carpetas encontradas: " + String.join(", ", found));
 
-        // Los loaders no los instala este launcher: el jugador tiene que tenerlo ya.
-        LoaderCheck.Found loader = null;
-        if (LoaderCheck.required(inst)) {
-            LoaderCheck.Check check = LoaderCheck.check(inst, target, settings.minecraftRoot());
-            if (!check.ok()) throw new IOException(LoaderCheck.missingMessage(inst, check));
-            loader = check.found();
-            l.log(inst.loader.display() + " " + loader.version() + " encontrado en: " + loader.where());
-        }
-
+        // Solo se copian los archivos de la instancia. Minecraft y el loader (Fabric, Forge, NeoForge) no se
+        // instalan ni se comprueban: el jugador abre el juego desde su propio launcher.
         String versionId = null;
-        if (wantsOfficialProfile(local, target)) {
-            if (loader != null) {
-                versionId = loader.versionId();
-                if (versionId == null) {
-                    notes.add(inst.loader.display() + " está instalado en " + loader.where()
-                            + ", así que no se creó perfil en el launcher oficial. Inicia el juego desde " + loader.where() + ".");
-                }
-            } else if (MinecraftRoot.hasVersion(settings.minecraftRoot(), inst.mcVersion)) {
-                versionId = inst.mcVersion; // vanilla
-            } else {
-                notes.add("No se creó el perfil en el launcher oficial porque no tiene Minecraft " + inst.mcVersion
-                        + ". Si lo vas a usar, juega " + inst.mcVersion + " una vez allí y pulsa Reparar.");
-            }
-        }
 
         PackSync.sync(inst, gameDir, repo, l);
         if (settings.fullscreen) {

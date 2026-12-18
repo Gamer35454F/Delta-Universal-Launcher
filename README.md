@@ -7,17 +7,15 @@ Instalador de instancias (modpacks) de Minecraft. Instala los mods, las configs 
 1. En su launcher, crea una instancia de la versión de Minecraft y el loader que pide la instancia (por ejemplo Minecraft 1.21.1 con Fabric).
 2. En este launcher, entra en la instancia (desde la cuadrícula o desde la barra lateral).
 3. En **Carpeta de instalación** elige la carpeta de esa instancia (es obligatorio).
-   - Se detecta de qué launcher es. En CurseForge y Prism/MultiMC también se lee la versión y el loader, y se avisa si no coinciden.
-4. Pulsa **Instalar**. Se copian los archivos de la instancia en esa carpeta.
+   - Se detecta la disposición de carpetas (mods, config, resourcepacks, saves...). Si se elige la carpeta de fuera de una instancia de Prism/MultiMC, se usa la `.minecraft` de dentro. En CurseForge y Prism/MultiMC también se lee la versión y el loader, y se avisa si no coinciden.
+4. Pulsa **Instalar**. Se copian todos los archivos de la instancia (mods, resource packs, shaders, configs...) en esa carpeta, y nada más: no se instala ni se comprueba Minecraft ni el loader (Fabric, Forge, NeoForge), ni se crea ningún perfil.
 5. Abre su launcher e inicia el juego desde allí.
 
-**Perfil en el launcher oficial (opcional):** la casilla «Crear también un perfil en el launcher oficial» usa el loader que el jugador ya instaló en la `.minecraft` del launcher oficial y crea un perfil con nombre, icono, carpeta y RAM. Viene marcada para carpetas propias y desmarcada para carpetas de CurseForge, Prism o Modrinth, que instalan su propio loader. Necesita que el launcher oficial tenga esa versión de Minecraft (jugarla una vez).
+La página de la instancia solo muestra su versión de Minecraft y loader y lo que ocupa: no enumera su contenido (cuántos mods, configs...).
 
-**Los loaders los instala el jugador.** Este launcher no descarga ni instala Fabric, Forge ni NeoForge. Antes de instalar una instancia comprueba que ya esté instalada la versión del loader que pide (para su versión de Minecraft): en la instancia de CurseForge o Prism elegida, o en `versions/` del launcher oficial. La página de la instancia muestra si está o si falta. Si falta, no instala nada y avisa con un botón a la página oficial (fabricmc.net, files.minecraftforge.net o neoforged.net). Si está en el launcher oficial, el perfil usa esa versión.
+**Minecraft y el loader los instala el jugador** en su propio launcher. Este launcher no los descarga, no los instala y no comprueba si están.
 
-**Sesiones (contenido en streaming):** los mods, resource packs y shaders no se instalan de forma permanente. Con la instancia instalada, el botón **JUGAR** los coloca en la carpeta con nombres aleatorios (distintos en cada sesión, p. ej. `mods/3f9a…e1.jar`) y activa los packs con esos nombres. El launcher vigila si Minecraft está abierto con esa carpeta (lee la línea de comandos de los procesos de Java, sin tocarlos) y, al cerrarse el juego, borra lo que colocó y desactiva los packs. **DETENER** quita la sesión si aún no se abrió el juego. Si el launcher se cierra o se cae con una sesión abierta, la termina al volver a abrirse. Configs, `options.txt` y demás se quedan instalados. Lo descargado se guarda en `cache/stream/` cifrado con AES (clave protegida con DPAPI de Windows) y sin nombres reconocibles, para no volver a bajarlo en cada partida. Límites: mientras el juego está abierto los archivos están en el disco y se podrían copiar; y los nombres de dentro de los mods y packs (texturas, clases) no se pueden cambiar porque el juego los busca por su nombre.
-
-**Reparar** vuelve a comprobar todos los archivos y que el loader siga instalado. Cuando un administrador cambia la instancia en GitHub, el botón **✓ Instalado** se convierte en **Actualizar**.
+**Reparar** vuelve a comprobar todos los archivos. Cuando un administrador cambia la instancia en GitHub, el botón **✓ Instalado** se convierte en **Actualizar**.
 
 **Ajustes** (arriba a la derecha de cada instancia) cambia la RAM, los argumentos de Java y la resolución del perfil oficial. En otros launchers la RAM se ajusta en ese launcher.
 
@@ -36,8 +34,9 @@ Instalador de instancias (modpacks) de Minecraft. Instala los mods, las configs 
 
 - Los archivos de la instancia se **sobrescriben** si cambiaron (se comparan por sha1).
 - Los marcados **Solo si no existe** no se tocan si ya están (útil para `options.txt`).
-- En las **carpetas limpias** (por defecto `mods`) se retira lo que no sea de la instancia.
-- Nada se borra: lo retirado o reemplazado va a `.launcher/backup/<fecha>/`, dentro de la carpeta de instalación.
+- Con **carpetas limpias** (opción «Mods, resource packs y shaders») se retiran de `mods`, `resourcepacks` y `shaderpacks` los archivos sueltos que no sean de la instancia. Los ajustes del juego y de los mods (`config`...) y las carpetas que crean los mods (p. ej. un shader descomprimido) no se tocan.
+- No se tocan nunca `config/fml.toml` ni `config/neoforge-*.toml`: los crea NeoForge, y si faltan el juego puede cerrarse al arrancar.
+- Nada se borra al instalar: lo retirado o reemplazado va a `.launcher/backup/<fecha>/`, dentro de la carpeta de instalación. Se guardan las 3 copias más recientes.
 - Antes de tocar `launcher_profiles.json` por primera vez se guarda `launcher_profiles.json.antes-instancelauncher.bak`.
 
 ## Modo administrador (crear y editar instancias)
@@ -52,7 +51,7 @@ El **+** de la barra lateral (o la tarjeta **Nueva instancia**) pide nombre, ver
 - **Buscar actualizaciones:** compara los archivos de Modrinth con la última versión compatible y deja elegir cuáles actualizar.
 - **Buscar en Modrinth:** mods, resource packs o shaders compatibles; **Agregar** incluye las dependencias obligatorias.
 - **Copiar de otra instancia:** elige archivos de otra instancia.
-- **Subir archivo(s):** jars o zips del disco. También se pueden **arrastrar archivos y carpetas desde el explorador** a la página: van a la pestaña abierta (mods, resource packs, shaders) o, en Configs y Extra, a la carpeta del árbol donde se sueltan. Con varios archivos aparece una barra «Subiendo 3/12»; se guardan por tandas de 5 (un commit cada una) y la lista se va actualizando. La versión del pack sube una sola vez, al terminar, para que a los jugadores no les salga «Actualizar» a medias. Si GitHub pide ir más despacio (muchas subidas seguidas), el launcher espera lo que indica y sigue. Cada archivo puede pesar como mucho **95 MB**; si sueltas uno más grande, se avisa y se suben los demás.
+- **Subir archivo(s):** abre la ventana **Subir archivos**: una cola donde se sueltan o eligen archivos y carpetas (también se pueden **arrastrar desde el explorador** a la página: van a la pestaña abierta o, en Configs y Extra, a la carpeta del árbol donde se sueltan). De cada uno se ve icono, nombre, archivo, tamaño, autor (de Modrinth si lo encuentra) y descripción, y se pueden cambiar el nombre y la versión. Si ya está subido avisa: *idéntico* (por defecto **Omitir**) u *otra versión del mismo mod* (por defecto **Actualizar**, que reemplaza a la anterior); también se puede elegir **Subir igualmente**. Nada se sube hasta pulsar **Subir N**. Con varios archivos aparece una barra «Subiendo 3/12»; se guardan por tandas de 5 (un commit cada una) y la lista se va actualizando. La versión del pack sube una sola vez, al terminar, para que a los jugadores no les salga «Actualizar» a medias. Si GitHub pide ir más despacio (muchas subidas seguidas), el launcher espera lo que indica y sigue. Cada archivo puede pesar como mucho **95 MB**; si sueltas uno más grande, se avisa y se suben los demás.
 - **Mods, Resource packs, Shaders:** tarjetas con icono, versión, loader, modid, archivo, tamaño, autor y enlace a Modrinth. Cada una tiene reemplazar, editar y eliminar, y hay selección múltiple. Los datos salen del propio archivo (`fabric.mod.json`, `neoforge.mods.toml`, `pack.mcmeta`...) y de Modrinth por su sha1.
 - **Se activa solo:** en resource packs y shaders, el launcher los deja activados en el juego (`options.txt` e `iris.properties`).
 - **Configs** (carpeta `config/`) y **Extra** (carpeta raíz, como `options.txt` o `servers.dat`): árbol de archivos con buscador y editor de texto.
@@ -124,6 +123,41 @@ Cuando el **token de lectura** caduque o lo revoques: con el repositorio públic
 - Todos los administradores usan el mismo token de escritura, el del propietario, aunque cifrado y solo en memoria. Que solo el propietario pueda añadir administradores lo hace cumplir el launcher. Un administrador con un launcher modificado podría saltárselo, porque tiene el token: dale esa cuenta solo a gente de confianza.
 - Los archivos descargados para no repetir descargas (`cache/stream`, `cache/vault`) se guardan cifrados en el PC.
 
+## Actualizaciones del launcher
+
+El launcher se actualiza solo, sin reinstalar el `.exe`:
+
+1. Al abrirse y cada 30 minutos mira `updates/latest.json` en el repositorio de GitHub (con el token de lectura si el repositorio es privado).
+2. Si hay una compilación más nueva que la suya, la descarga a `%APPDATA%\.instancelauncher\update\` y comprueba la **firma** y la **huella** (SHA-256).
+3. Avisa: **Reiniciar ahora** o **Más tarde**. Con «Más tarde» se usa la próxima vez que se abra. Nunca interrumpe una instalación ni una subida.
+4. Al arrancar, `Boot` vuelve a comprobar firma y huella y ejecuta la versión descargada. Si no vale, ejecuta la del `.exe`.
+
+En **Ajustes → Soporte → Actualizaciones** se ve la versión y se puede buscar al momento.
+
+**Seguridad:**
+- Cada versión va firmada con Ed25519. La llave privada está solo en el PC del desarrollador (`%USERPROFILE%\.delta-launcher\update-signing.key`), nunca en el repositorio ni en el launcher, que solo trae la pública.
+- Un administrador con permiso de escritura en GitHub no puede publicar código que los launchers acepten.
+- Tampoco sirve cambiar los archivos descargados en el PC.
+- No se puede volver a una compilación más vieja: solo se instalan números mayores.
+- El jar publicado no lleva el token de lectura ni la llave del contenido: esos se siguen leyendo del `.exe` instalado.
+
+**Red de seguridad:** si una versión no llega a abrir la ventana principal 3 veces seguidas, se descarta y el launcher vuelve a la versión del `.exe` hasta que se publique otra.
+
+**Publicar una versión nueva** (en el PC con la llave):
+
+1. Sube `launcherBuild` en `gradle.properties` (y `launcherVersion` si quieres).
+2. Firma la versión:
+   ```powershell
+   .\gradlew.bat publishUpdate "-Pnotes=Qué se arregló"
+   ```
+   Deja en `updates/` el jar firmado, `latest.json` y `latest.sig`.
+3. Haz commit de `updates/` y del código y súbelo a GitHub. Los launchers lo ven en unos minutos.
+
+**Importante:**
+- **Haz una copia de seguridad de la llave** (`%USERPROFILE%\.delta-launcher\update-signing.key`). Sin ella no se pueden publicar más actualizaciones y habría que repartir un `.exe` nuevo con otra llave.
+- Los jugadores que tienen un `.exe` anterior a esta función tienen que instalar una vez el `.exe` nuevo. A partir de ahí se actualizan solos.
+- Cambiar el token de lectura o la llave del contenido sí necesita un `.exe` nuevo.
+
 ## Dónde se guarda todo
 
 `%APPDATA%\.instancelauncher\`
@@ -171,6 +205,7 @@ src/main/java/mclauncher/
              AdminSession (sesión de administrador con contraseña, caducidad de 5 min)
   mc/        .minecraft y JSON de versiones
   loader/    listas de versiones de loaders, Modrinth
+  update/    Boot (arranque con la versión descargada), Updater (buscar, descargar, comprobar), Release (firma Ed25519), Version
   install/   comprobación de loaders (LoaderCheck), InstanceInstaller, PackSync (archivos), TargetDetector (de qué launcher es la carpeta), OfficialLauncher (perfil opcional),
              FileMetadata (datos de mods y packs) y MrpackExporter
   ui/        ventana principal, página de archivos (InstanceFilesPage), diálogos de Modrinth, ajustes

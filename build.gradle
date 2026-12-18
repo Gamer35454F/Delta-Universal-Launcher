@@ -4,7 +4,8 @@ plugins {
 }
 
 group = 'mclauncher'
-version = '0.2.0'
+version = project.findProperty('launcherVersion') ?: '0.0.0'
+def launcherBuild = (project.findProperty('launcherBuild') ?: '0').toString()
 
 repositories {
     mavenCentral()
@@ -25,7 +26,17 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 application {
-    mainClass = 'mclauncher.Main'
+    // Boot arranca la actualización descargada (si la hay y está bien firmada) o, si no, mclauncher.Main.
+    mainClass = 'mclauncher.update.Boot'
+}
+
+// Versión dentro del jar (mclauncher/version.properties): la usan Boot y el actualizador.
+tasks.named('processResources') {
+    inputs.property('launcherVersion', version.toString())
+    inputs.property('launcherBuild', launcherBuild)
+    filesMatching('mclauncher/version.properties') {
+        expand(version: version.toString(), build: launcherBuild)
+    }
 }
 
 // Un solo .jar con todas las dependencias: build/libs/instance-launcher-<version>-all.jar
@@ -35,7 +46,7 @@ tasks.register('fatJar', Jar) {
     archiveClassifier = 'all'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
-        attributes 'Main-Class': 'mclauncher.Main'
+        attributes 'Main-Class': 'mclauncher.update.Boot'
     }
     from sourceSets.main.output
     dependsOn configurations.runtimeClasspath
@@ -85,11 +96,28 @@ tasks.register('exe', Exec) {
             '--vendor', appName,
             '--input', layout.buildDirectory.dir('packaging/input').get().asFile.absolutePath,
             '--main-jar', jarName,
-            '--main-class', 'mclauncher.Main',
+            '--main-class', 'mclauncher.update.Boot',
             '--icon', layout.buildDirectory.file('packaging/logo.ico').get().asFile.absolutePath,
             // Módulos de Java que usa el launcher (jdeps) más los que se cargan sin verse en el código:
             // cifrado para HTTPS, zip y los datos de idioma.
             '--add-modules', 'java.base,java.desktop,java.net.http,java.sql,java.compiler,jdk.management,jdk.crypto.ec,jdk.zipfs,jdk.localedata,jdk.accessibility',
             '--jlink-options', '--strip-debug --no-header-files --no-man-pages --compress=zip-6 --include-locales=es,en',
             '--dest', dist.absolutePath
+}
+
+// ---------------------------------------------------------------- actualizaciones del launcher
+// 1. Sube launcherBuild en gradle.properties.  2. .\gradlew.bat publishUpdate -Pnotes="Qué cambia"
+// 3. Sube a GitHub la carpeta updates/ (git add updates; commit; push). Los launchers la descargan solos.
+// La firma usa la llave privada de %USERPROFILE%\.delta-launcher\update-signing.key (tools/PublishUpdate.java keygen).
+tasks.register('publishUpdate', Exec) {
+    group = 'distribution'
+    description = 'Firma el jar actual y lo deja en updates/ para que los launchers se actualicen solos.'
+    dependsOn 'fatJar'
+    def jar = tasks.named('fatJar').get().archiveFile.get().asFile
+    commandLine "${jdkBin}/java", 'tools/PublishUpdate.java', 'publish',
+            '--jar', jar.absolutePath,
+            '--out', file('updates').absolutePath,
+            '--build', launcherBuild,
+            '--version', version.toString(),
+            '--notes', (project.findProperty('notes') ?: '').toString()
 }

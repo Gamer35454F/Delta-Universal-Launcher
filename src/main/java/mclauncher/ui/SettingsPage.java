@@ -311,8 +311,15 @@ final class SettingsPage extends JPanel {
                 card("Espacio usado", "Lo que ocupa cada parte en el disco.", null, list));
     }
 
+    private static String updateText() {
+        mclauncher.update.Release r = mclauncher.update.Updater.downloaded();
+        String now = "Versión " + mclauncher.update.Version.describe() + ".";
+        return r != null && r.build() > mclauncher.update.Version.BUILD
+                ? "<html>" + now + " Descargada la " + r.version() + " (compilación " + r.build() + "): se usa al reiniciar.</html>" : now;
+    }
+
     private JComponent support() {
-        String info = AppPaths.APP_NAME + " " + AppPaths.APP_VERSION
+        String info = AppPaths.APP_NAME + " " + mclauncher.update.Version.describe()
                 + "\nJava " + System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")"
                 + "\n" + System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch")
                 + "\nMemoria: " + gb(totalMemoryMb());
@@ -357,11 +364,44 @@ final class SettingsPage extends JPanel {
         logButtons.add(openLog);
         logButtons.add(openLogs);
 
+        // Actualizaciones del launcher: se buscan solas; aquí se puede buscar ya.
+        JLabel updateState = muted(updateText());
+        updateState.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && updateState.isShowing()) {
+                updateState.setText(updateText());
+            }
+        });
+        JButton checkUpdate = Theme.outline("Buscar ahora");
+        checkUpdate.addActionListener(e -> {
+            checkUpdate.setEnabled(false);
+            updateState.setText("Buscando…");
+            Thread t = new Thread(() -> {
+                String msg;
+                mclauncher.update.Release found = null;
+                try {
+                    found = mclauncher.update.Updater.check(mclauncher.vault.VaultConfig.get());
+                    msg = found == null ? "Tienes la última versión (" + mclauncher.update.Version.describe() + ")." : null;
+                } catch (Exception ex) {
+                    msg = "No se pudo buscar: " + ex.getMessage();
+                }
+                mclauncher.update.Release r = found;
+                String m = msg;
+                SwingUtilities.invokeLater(() -> {
+                    checkUpdate.setEnabled(true);
+                    updateState.setText(r != null ? updateText() : "<html>" + m + "</html>");
+                    if (r != null) UpdatePrompt.offer(this, r);
+                });
+            }, "buscar-actualizacion");
+            t.setDaemon(true);
+            t.start();
+        });
+
         JButton terms = Theme.outline("Ver condiciones");
         terms.addActionListener(e -> TermsWindow.showReadOnly(this, settings.termsAcceptedAt));
 
         return column(
                 card("Versión", "Si algo falla, copia esto y pégalo junto con el registro al pedir ayuda.", copy, text),
+                card("Actualizaciones", "El launcher se actualiza solo: busca versiones nuevas al abrirse y cada 30 minutos, y las instala al reiniciarlo.", checkUpdate, updateState),
                 card("Registro", "Lo que hace el launcher: descargas, instalaciones y errores.", null, indent(logButtons)),
                 card("Condiciones de uso", settings.termsAcceptedAt == null || settings.termsAcceptedAt.isBlank()
                         ? "Las que aceptaste al abrir el launcher." : "Aceptadas el " + settings.termsAcceptedAt + ".", terms));

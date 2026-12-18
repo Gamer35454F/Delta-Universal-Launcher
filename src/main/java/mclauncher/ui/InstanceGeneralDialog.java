@@ -45,7 +45,7 @@ final class InstanceGeneralDialog extends JDialog {
     private final JButton reloadVersionsBtn = new JButton("↻");
     private final JSpinner ramSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 65536, 512));
     private final JTextField cleanField = new JTextField();
-    private final JCheckBox cleanAll = new JCheckBox("Todas (menos mundos, capturas y registros)");
+    private final JCheckBox cleanAll = new JCheckBox("Mods, resource packs y shaders");
     private final JTextField jvmField = new JTextField();
     private final JLabel busyLabel = new JLabel(" ");
 
@@ -91,8 +91,8 @@ final class InstanceGeneralDialog extends JDialog {
         ramSpinner.setValue(inst.recommendedRamMb);
         cleanAll.setSelected(mclauncher.install.CleanFolders.all(inst));
         cleanAll.setOpaque(false);
-        cleanAll.setToolTipText("Al instalar y al empezar cada partida, en todas las carpetas de la instancia se quita lo que no sea del pack "
-                + "(se guarda copia en .launcher/backup). No se tocan saves, screenshots, logs ni crash-reports.");
+        cleanAll.setToolTipText("Al instalar o reparar, en mods, resourcepacks y shaderpacks se quitan los archivos que no sean del pack "
+                + "(se guarda copia en .launcher/backup, las 3 últimas). Los ajustes del juego y de los mods (config...) no se tocan.");
         cleanField.setText(String.join(", ", inst.cleanFolders.stream().filter(s -> !"*".equals(s)).toList()));
         cleanField.setToolTipText("Carpetas donde se quita lo que no sea del pack (se guarda copia en .launcher/backup)");
         cleanField.putClientProperty("JTextField.placeholderText", "p. ej. mods, config");

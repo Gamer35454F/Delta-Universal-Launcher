@@ -55,6 +55,11 @@ public final class PackSync {
     public static void sync(Instance inst, Path gameDir, InstanceRepository repo, ProgressListener l) throws IOException {
         Path base = gameDir.toAbsolutePath().normalize();
         if (base.getParent() == null) throw new IOException("No se puede instalar en la raíz de un disco: " + base);
+        // Restos del modo anterior (mods solo durante la partida): se retiran antes de instalar.
+        if (StreamSession.read(base) != null) {
+            if (GameProcesses.running(base)) throw new IOException("Minecraft está abierto con esta carpeta. Ciérralo primero.");
+            StreamSession.end(base, l);
+        }
         Path manifestFile = metaDir(base).resolve("installed.json");
         Manifest previous = Files.isRegularFile(manifestFile) ? Json.read(manifestFile, Manifest.class) : new Manifest();
         if (previous == null || previous.files == null) previous = new Manifest();
@@ -78,8 +83,6 @@ public final class PackSync {
             Path target = base.resolve(rel).normalize();
             if (!target.startsWith(base) || target.startsWith(metaDir(base)))
                 throw new IOException("Ruta no permitida: " + f.path);
-            // Mods, resource packs y shaders no se instalan: se colocan solo durante la sesión (StreamSession).
-            if (StreamSession.isStreamed(rel)) continue;
             packKeys.add(key(rel));
             packPaths.add(rel);
 
@@ -114,9 +117,7 @@ public final class PackSync {
             if (rel == null || packKeys.contains(key(rel))) continue;
             Path p = base.resolve(rel).normalize();
             if (p.startsWith(base) && Files.isRegularFile(p)) {
-                // Lo que el launcher instaló antes en mods/, resourcepacks/ o shaderpacks/ se borra: ahora va por sesión.
-                if (StreamSession.isStreamed(rel)) Files.deleteIfExists(p);
-                else moveToBackup(base, p, backup, backedUp);
+                moveToBackup(base, p, backup, backedUp);
                 removed++;
             }
         }
@@ -125,13 +126,13 @@ public final class PackSync {
         for (String folder : CleanFolders.resolve(inst, base)) {
             String relFolder = PackFile.normalizePath(folder);
             if (relFolder == null) continue;
-            if (StreamSession.STREAMED.contains(relFolder.toLowerCase(Locale.ROOT))) continue; // se hace al empezar la sesión
             Path dir = base.resolve(relFolder).normalize();
             if (!dir.startsWith(base) || dir.equals(base) || !Files.isDirectory(dir)) continue;
             List<Path> extra;
-            try (Stream<Path> walk = Files.walk(dir)) {
+            try (Stream<Path> walk = CleanFolders.looseOnly(relFolder) ? Files.list(dir) : Files.walk(dir)) {
                 extra = walk.filter(Files::isRegularFile)
                         .filter(p -> !packKeys.contains(key(base.relativize(p).toString())))
+                        .filter(p -> !CleanFolders.keep(base.relativize(p).toString()))
                         .toList();
             }
             for (Path p : extra) {
@@ -139,6 +140,9 @@ public final class PackSync {
                 removed++;
             }
         }
+
+        // Solo las 3 copias de seguridad más recientes.
+        pruneBackups(base, 3);
 
         autoEnable(inst, base, l);
 
@@ -175,7 +179,7 @@ public final class PackSync {
      * Shader marcado: se pone en config/iris.properties.
      */
     public static void autoEnable(Instance inst, Path base, ProgressListener l) throws IOException {
-        autoEnable(inst, base, l, f -> StreamSession.isStreamed(f.path) ? null : f.fileName());
+        autoEnable(inst, base, l, PackFile::fileName);
     }
 
     /** Packs y shader que se activaron. */
@@ -223,7 +227,7 @@ public final class PackSync {
                 if (idx >= 0) lines.set(idx, line);
                 else lines.add(line);
                 Files.write(options, lines, java.nio.charset.StandardCharsets.UTF_8);
-                l.log("Resource packs activados: " + String.join(", ", packs));
+                l.log("Resource packs activados: " + packs.size());
             }
         }
         if (shader != null) {

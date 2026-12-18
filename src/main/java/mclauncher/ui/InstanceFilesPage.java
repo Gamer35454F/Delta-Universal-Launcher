@@ -104,6 +104,9 @@ final class InstanceFilesPage extends JPanel {
     private final javax.swing.JProgressBar uploadBar = new javax.swing.JProgressBar();
     /** Operaciones en marcha (subidas y guardados): mientras haya alguna no se recarga desde GitHub. */
     private final java.util.concurrent.atomic.AtomicInteger working = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** true mientras se suben o guardan archivos. */
+    boolean isWorking() { return working.get() > 0; }
     /** Al arrastrar archivos encima: carpeta donde se subirán (null = no se está arrastrando). */
     private String dropWhere;
 
@@ -1109,21 +1112,11 @@ final class InstanceFilesPage extends JPanel {
     // ================================================================== acciones con archivos
 
     private void uploadToList() {
-        FilePicker.Filter filter = tab == Category.MODS
-                ? new FilePicker.Filter("Mods (.jar)", "jar")
-                : new FilePicker.Filter("Packs (.zip)", "zip");
-        List<Path> chosen = FilePicker.files(this, "Subir " + tab.plural, null, filter);
-        if (chosen.isEmpty()) return;
-        addLocal(chosen.stream().map(Path::toFile).toList(), tab.folder + "/");
+        addLocal(List.of(), tab.folder + "/");
     }
 
     private void uploadToTree(String folder, boolean folders) {
-        String where = folder.isEmpty() ? "la carpeta raíz de la instancia" : folder;
-        List<Path> chosen = folders
-                ? FilePicker.folders(this, "Subir carpetas a " + where, null)
-                : FilePicker.files(this, "Subir archivos a " + where, null, null);
-        if (chosen.isEmpty()) return;
-        addLocal(chosen.stream().map(Path::toFile).toList(), folder);
+        addLocal(List.of(), folder);
     }
 
     /** Archivos por tanda: cada tanda es un guardado (un commit en GitHub) y la página se actualiza tras cada una. */
@@ -1131,74 +1124,38 @@ final class InstanceFilesPage extends JPanel {
     private static final long BATCH_BYTES = 20L * 1024 * 1024;
 
     /**
-     * Agrega archivos (y carpetas, con su contenido) del disco en la carpeta indicada ("mods/", "config/x/"...).
-     * Se suben por tandas: la barra cuenta archivo a archivo (0/N) y la lista se actualiza tras cada tanda.
-     * Solo la última tanda sube la versión del pack, para que a los jugadores no les salga «Actualizar» a medias.
+     * Abre «Subir archivos» para la carpeta indicada ("mods/", "config/x/"...), con {@code chosen} (archivos o
+     * carpetas soltados) ya en la cola. Allí se revisan nombres, versiones y duplicados; al pulsar Subir se guardan.
      */
     private void addLocal(List<File> chosen, String folder) {
-        if (inst == null || !repo.isEditable() || chosen.isEmpty()) return;
+        if (inst == null || !repo.isEditable()) return;
+        Category c = Category.of(folder + "x");
+        boolean listTab = c.isList() && folder.equalsIgnoreCase(c.folder + "/");
+        FilePicker.Filter filter = !listTab ? null : c == Category.MODS
+                ? new FilePicker.Filter("Mods (.jar)", "jar")
+                : new FilePicker.Filter("Packs (.zip)", "zip");
+        long max = repo instanceof mclauncher.db.VaultRepository ? mclauncher.vault.Vault.MAX_FILE : Long.MAX_VALUE;
+        UploadDialog.Result r = UploadDialog.show(SwingUtilities.getWindowAncestor(this), snapshot(), folder, listTab, max,
+                this::localEntry, filter, chosen);
+        if (r != null && !r.add().isEmpty()) upload(r);
+    }
+
+    /**
+     * Sube lo elegido en «Subir archivos». Por tandas: la barra cuenta archivo a archivo (0/N) y la lista se actualiza
+     * tras cada tanda. Los que «actualizan» otro lo reemplazan en la misma tanda. Solo la última tanda sube la versión
+     * del pack, para que a los jugadores no les salga «Actualizar» a medias.
+     */
+    private void upload(UploadDialog.Result r) {
         Instance target = inst;
+        if (target == null) return;
         working.incrementAndGet();
-        setStatus("Preparando archivos...");
         io.submit(() -> {
             int[] done = {0};
             int total = 0;
             boolean bumped = false, savedAny = false;
             try {
-                List<Path> sources = new ArrayList<>();
-                List<String> dests = new ArrayList<>();
-                for (File file : chosen) {
-                    Path src = file.toPath();
-                    if (Files.isDirectory(src)) {
-                        try (Stream<Path> walk = Files.walk(src)) {
-                            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
-                                sources.add(p);
-                                dests.add(folder + src.getFileName() + "/" + src.relativize(p).toString().replace('\\', '/'));
-                            }
-                        }
-                    } else if (Files.isRegularFile(src)) {
-                        sources.add(src);
-                        dests.add(folder + src.getFileName());
-                    }
-                }
-                // GitHub: como mucho 95 MB por archivo. Los demás se suben igual; de los grandes se avisa.
-                if (repo instanceof mclauncher.db.VaultRepository) {
-                    List<String> tooBig = new ArrayList<>();
-                    for (int i = sources.size() - 1; i >= 0; i--) {
-                        if (Files.size(sources.get(i)) > mclauncher.vault.Vault.MAX_FILE) {
-                            tooBig.add(0, sources.get(i).getFileName() + " (" + Ui.humanSize(Files.size(sources.get(i))) + ")");
-                            sources.remove(i);
-                            dests.remove(i);
-                        }
-                    }
-                    if (!tooBig.isEmpty()) {
-                        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this,
-                                "Estos archivos pesan más de 95 MB, el máximo por archivo, y no se subirán:\n  • "
-                                        + String.join("\n  • ", tooBig), "Archivo demasiado grande", JOptionPane.WARNING_MESSAGE));
-                    }
-                }
-                total = sources.size();
-                if (total == 0) {
-                    SwingUtilities.invokeLater(() -> setStatus("No hay archivos que subir"));
-                    return;
-                }
-                List<PackFile> added = new ArrayList<>();
-                for (int i = 0; i < total; i++) {
-                    showProgress("Preparando", i, total);
-                    PackFile f = localEntry(sources.get(i), dests.get(i));
-                    if (f.category().isList()) FileMetadata.read(f, f.pendingSource);
-                    added.add(f);
-                }
-                List<PackFile> lists = added.stream().filter(f -> f.category().isList()).toList();
-                if (!lists.isEmpty()) {
-                    showProgress("Buscando en Modrinth", 0, total);
-                    try {
-                        Modrinth.identify(lists);
-                    } catch (IOException ignored) {
-                        // sin conexión: se completa más tarde
-                    }
-                    for (PackFile f : lists) f.metaChecked = true;
-                }
+                List<PackFile> added = r.add();
+                total = added.size();
 
                 List<List<PackFile>> batches = new ArrayList<>();
                 List<PackFile> cur = new ArrayList<>();
@@ -1222,6 +1179,13 @@ final class InstanceFilesPage extends JPanel {
                     List<PackFile> before;
                     synchronized (target) {
                         before = new ArrayList<>(target.files);
+                    }
+                    synchronized (target) {
+                        // «Actualizar»: el nuevo ocupa el sitio del que ya estaba (otra versión o idéntico).
+                        for (PackFile nf : batch) {
+                            PackFile old = r.replaces().get(nf);
+                            if (old != null) target.files.removeIf(o -> o == old || o.path.equalsIgnoreCase(old.path));
+                        }
                     }
                     putAll(target, batch);
                     if (last) {

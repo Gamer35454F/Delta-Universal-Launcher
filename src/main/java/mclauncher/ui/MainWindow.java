@@ -148,6 +148,7 @@ public class MainWindow extends JFrame {
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) { onClose(); }
+            @Override public void windowOpened(WindowEvent e) { startUpdateChecks(); }
         });
 
         JPanel root = new Starfield(new BorderLayout());
@@ -175,6 +176,57 @@ public class MainWindow extends JFrame {
         showHome();
         resumeSessions();
         if (vault != null) setupVault();
+    }
+
+    // ================================================================== actualizaciones del launcher
+
+    private int updateOffered;
+
+    /** La ventana se abrió (esta versión funciona); busca versiones nuevas ahora y cada 30 minutos. */
+    private void startUpdateChecks() {
+        javax.swing.Timer healthy = new javax.swing.Timer(3000, e -> mclauncher.update.Updater.markHealthy());
+        healthy.setRepeats(false);
+        healthy.start();
+        mclauncher.vault.VaultConfig cfg = mclauncher.vault.VaultConfig.get();
+        if (!cfg.configured()) return;
+        Thread t = new Thread(() -> {
+            long first = Long.getLong("launcher.updateFirstCheckMs", 8000);
+            long every = Long.getLong("launcher.updateEveryMs", 30 * 60_000L);
+            try {
+                Thread.sleep(first);
+            } catch (InterruptedException e) {
+                return;
+            }
+            while (true) {
+                try {
+                    mclauncher.update.Release r = mclauncher.update.Updater.check(cfg);
+                    if (r != null) SwingUtilities.invokeLater(() -> offerUpdate(r));
+                } catch (Exception e) {
+                    log("No se pudo buscar actualizaciones del launcher: " + e.getMessage());
+                }
+                try {
+                    Thread.sleep(every);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "actualizaciones-launcher");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void offerUpdate(mclauncher.update.Release r) {
+        if (r.build() == updateOffered) return;
+        // No se interrumpe una instalación ni una subida: se vuelve a avisar en un minuto.
+        if (busy || filesPage.isWorking()) {
+            javax.swing.Timer later = new javax.swing.Timer(60_000, e -> offerUpdate(r));
+            later.setRepeats(false);
+            later.start();
+            return;
+        }
+        updateOffered = r.build();
+        log("Versión nueva del launcher descargada: " + r.version() + " (compilación " + r.build() + ")");
+        UpdatePrompt.offer(this, r);
     }
 
     // ================================================================== barra lateral
@@ -1061,31 +1113,24 @@ public class MainWindow extends JFrame {
         mclauncher.install.TargetDetector.Target target = dir.isBlank() ? null : detect(dir);
         List<String> problems = target == null ? List.of() : mclauncher.install.TargetDetector.problems(target, inst);
         if (target == null) {
-            detectLabel.setText("<html><div style='width:560px'>Crea en tu launcher (Modrinth, CurseForge, Prism, el oficial...) "
-                    + "una instancia de <b>Minecraft " + escape(inst.mcVersion) + "</b>"
+            detectLabel.setText("<html><div style='width:560px'>Elige la carpeta de tu instancia de <b>Minecraft "
+                    + escape(inst.mcVersion) + "</b>"
                     + (inst.loader == mclauncher.model.LoaderType.VANILLA ? "" : " con <b>" + escape(inst.loaderLabel()) + "</b>")
-                    + " y elige su carpeta. Los mods y configs se instalarán ahí.</div></html>");
+                    + " (la que tiene mods, config, resourcepacks...). Solo se copian los archivos: "
+                    + "el juego lo abres desde tu launcher.</div></html>");
             detectLabel.setForeground(new Color(0x9A9AA3));
         } else {
-            // ¿Tiene ya el jugador el loader? (este launcher no lo instala)
-            String loaderLine = "";
-            boolean missing = false;
-            if (mclauncher.install.LoaderCheck.required(inst)) {
-                var check = mclauncher.install.LoaderCheck.check(inst, target, settings.minecraftRoot());
-                missing = !check.ok();
-                loaderLine = "<br>" + (missing
-                        ? "Falta " + escape(inst.loaderLabel()) + ": instálalo tú antes de pulsar Instalar."
-                        : escape(inst.loader.display() + " " + check.found().version()) + " instalado en " + escape(check.found().where()) + ".");
-            }
-            detectLabel.setText("<html>Detectado: " + escape(target.describe())
-                    + (problems.isEmpty() ? "" : "<br>Atención: " + escape(String.join(" ", problems))) + loaderLine + "</html>");
-            detectLabel.setForeground(problems.isEmpty() && !missing ? new Color(0x9A9AA3) : WARN);
+            // Solo se mira cómo está organizada la carpeta: Minecraft y el loader no se instalan ni se comprueban.
+            List<String> found = mclauncher.install.GameFolder.found(Path.of(dir));
+            String layout = found.isEmpty()
+                    ? "No se ven carpetas de Minecraft aquí (mods, config...): se crearán al instalar."
+                    : "Carpeta de Minecraft detectada: " + String.join(", ", found) + ".";
+            String who = target.launcher().startsWith("Carpeta propia") ? "" : " (" + target.describe() + ")";
+            detectLabel.setText("<html><div style='width:560px'>" + escape(layout + who)
+                    + (problems.isEmpty() ? "" : "<br>Atención: " + escape(String.join(" ", problems))) + "</div></html>");
+            detectLabel.setForeground(problems.isEmpty() && !found.isEmpty() ? new Color(0x9A9AA3) : WARN);
         }
-        officialCheck.setText("Crear también un perfil en el launcher oficial de Minecraft"
-                + (inst.loader == mclauncher.model.LoaderType.VANILLA ? "" : " (con el " + inst.loader.display() + " que tengas instalado en él)"));
-        officialCheck.setSelected(target == null ? local.officialProfile == null || local.officialProfile
-                : InstanceInstaller.wantsOfficialProfile(local, target));
-        officialCheck.setVisible(!dir.isBlank());
+        officialCheck.setVisible(false);
 
         boolean installed = InstanceInstaller.isInstalled(inst, settings);
         boolean needs = InstanceInstaller.needsInstall(inst, settings);
@@ -1094,13 +1139,14 @@ public class MainWindow extends JFrame {
             else if (!installed) setStatus("Lista para instalar", MUTED);
             else if (local.installedPackVersion < inst.packVersion) setStatus("Hay una actualización: pulsa Actualizar", INFO);
             else if (needs) setStatus("Faltan o cambiaron archivos", WARN);
-            else setStatus("Instalada. Pulsa JUGAR antes de abrir Minecraft.", new Color(0x4ADE9B));
+            else setStatus("Instalada. Abre Minecraft desde tu launcher.", new Color(0x4ADE9B));
         }
         boolean done = installed && !needs;
         boolean update = installed && local.installedPackVersion < inst.packVersion;
         if (!installed) mainBtn.setText("Instalar");
-        else if (needs && !update) mainBtn.setText("Reparar");
-        else mainBtn.setText("JUGAR");
+        else mainBtn.setText("Reparar");
+        // Instalada: solo «✓ Instalado» o «Actualizar» (no hay JUGAR: el juego se abre desde el launcher del jugador).
+        mainBtn.setVisible(!installed || (needs && !update));
         mainBtn.setIcon(null);
         boolean inSession = sessionDir != null && inst.id.equals(sessionInstanceId);
         boolean otherSession = sessionDir != null && !inSession;
@@ -1132,20 +1178,11 @@ public class MainWindow extends JFrame {
     }
 
     private static String contentSummary(Instance inst) {
-        if (inst.files.isEmpty()) return "Sin archivos extra";
-        Map<String, Integer> byFolder = new TreeMap<>();
+        // Solo el tamaño: lo que contiene (cuántos mods, configs...) no se muestra a los jugadores.
+        if (inst.files.isEmpty()) return "";
         long total = 0;
-        for (PackFile f : inst.files) {
-            String p = f.path == null ? "" : f.path;
-            byFolder.merge(p.contains("/") ? p.substring(0, p.indexOf('/')) : "otros", 1, Integer::sum);
-            total += f.size;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, Integer> e : byFolder.entrySet()) {
-            if (!sb.isEmpty()) sb.append("  ·  ");
-            sb.append(e.getValue()).append(' ').append(e.getKey());
-        }
-        return sb + "  ·  " + Ui.humanSize(total);
+        for (PackFile f : inst.files) total += f.size;
+        return Ui.humanSize(total);
     }
 
     private static String escape(String s) {
@@ -1165,6 +1202,9 @@ public class MainWindow extends JFrame {
         String old = local.gameDir == null ? "" : local.gameDir;
         if (dir.equals(old)) return;
         if (dir.isEmpty()) return;
+        // Si eligió la carpeta de fuera de una instancia de Prism/MultiMC, se usa la .minecraft de dentro.
+        dir = mclauncher.install.GameFolder.resolve(Path.of(dir)).toString();
+        if (dir.equals(old)) return;
         local.gameDir = dir;
         local.installedPackVersion = 0;
         local.officialProfile = null;
@@ -1198,11 +1238,7 @@ public class MainWindow extends JFrame {
             stopSession(false);
             return;
         }
-        if (InstanceInstaller.needsInstall(inst, settings)) {
-            onInstall(false);
-            return;
-        }
-        startSession(inst);
+        onInstall(false);
     }
 
     private void startSession(Instance inst) {
@@ -1325,11 +1361,9 @@ public class MainWindow extends JFrame {
                     "La carpeta no coincide con la instancia", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
             if (r != JOptionPane.YES_OPTION) return;
         }
-        if (!loaderReady(inst, target)) return;
         runTask(inst, (repair ? "Reparando " : "Instalando ") + inst.name, l -> {
             InstanceInstaller.Result res = InstanceInstaller.install(inst, settings, repo, l);
-            String text = "Inicia el juego desde " + (res.target().thirdParty() ? res.target().launcher()
-                    : res.officialVersionId() != null ? "el launcher oficial (perfil «" + inst.name + "»)" : "tu launcher");
+            String text = "Instalada. Abre Minecraft desde " + (res.target().thirdParty() ? res.target().launcher() : "tu launcher") + ".";
             SwingUtilities.invokeLater(() -> {
                 setStatus(text, new Color(0x4ADE9B));
                 if (!res.notes().isEmpty()) {

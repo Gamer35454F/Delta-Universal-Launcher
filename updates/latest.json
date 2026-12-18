@@ -1,0 +1,9 @@
+{
+  "build": 2,
+  "version": "0.3.1",
+  "file": "launcher-2.jar",
+  "sha256": "ddc5a9a333eca57b3fc5e3ae7aca400b1ccce76dad4de2291e2a10e9b3611c4a",
+  "size": 4235984,
+  "date": "2026-12-18",
+  "notes": "Al instalar o reparar ya no se quitan los ajustes del juego ni de los mods (config) ni los shaders que crean los mods: solo mods y packs que no son de la instancia. Se guardan solo las 3 copias de seguridad más recientes."
+}

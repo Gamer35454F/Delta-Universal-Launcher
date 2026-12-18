@@ -5,7 +5,7 @@ import java.nio.file.Path;
 /** Rutas y constantes del launcher. Cambia APP_NAME para renombrarlo. */
 public final class AppPaths {
     public static final String APP_NAME = "Instance Launcher";
-    public static final String APP_VERSION = "0.2.0";
+    public static final String APP_VERSION = mclauncher.update.Version.NAME;
 
     private static final Path ROOT = resolveRoot();
 

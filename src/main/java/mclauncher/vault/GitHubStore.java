@@ -97,6 +97,34 @@ public final class GitHubStore implements VaultStore {
         }
     }
 
+    /**
+     * Un archivo del repositorio fuera de la carpeta del contenido (p. ej. updates/latest.json), del último commit.
+     * Sin caché. null si no existe.
+     */
+    public byte[] readRepoFile(String repoFile) throws IOException {
+        String t = anyToken();
+        String url = cfg.rawBase + "/" + cfg.owner + "/" + cfg.repo + "/" + rawRef() + "/" + encPath(repoFile);
+        GitHubApi.Response r = GitHubApi.get(url, t == null ? null : "token " + t);
+        if (r.status() == 200) return r.body();
+        if (t != null && (r.status() == 404 || r.status() == 401 || r.status() == 403)) {
+            GitHubApi.Response a = GitHubApi.send("GET", api("/contents/" + encPath(repoFile) + "?ref=" + enc(cfg.branch)), t, null);
+            if (a.status() == 200) {
+                JsonObject o = GitHubApi.obj(a.json());
+                if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
+                    return Base64.getMimeDecoder().decode(o.get("content").getAsString());
+                }
+                GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + o.get("sha").getAsString()), t, null);
+                if (b.status() == 200) return Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
+                throw GitHubApi.error("No se pudo leer " + repoFile, b);
+            }
+            if (a.status() == 404) return null;
+            r = GitHubApi.get(url); // token que ya no vale: repositorio público
+            if (r.status() == 200) return r.body();
+        }
+        if (r.status() == 404) return null;
+        throw GitHubApi.error("No se pudo leer " + repoFile, r);
+    }
+
     /** Marca de «este token no sirve» (distinta de null, que es «no existe»). */
     private static final byte[] NOT_THERE = new byte[0];
 

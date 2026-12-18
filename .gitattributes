@@ -1,0 +1,2 @@
+# Actualizaciones firmadas: se guardan byte a byte (cambiar los saltos de línea rompería la firma)
+updates/** -text

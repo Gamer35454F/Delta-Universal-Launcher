@@ -28,6 +28,25 @@ public final class CleanFolders {
             "versions", "libraries", "assets", "runtime", "natives", "bin",
             "server-resource-packs");
 
+    /**
+     * Archivos del loader que nunca se apartan aunque no sean del pack: NeoForge/Forge los leen al arrancar y, si
+     * faltan, los vuelven a crear a la vez que la ventana de carga los lee, y el juego se cierra con un error
+     * (NullPointerException en FMLConfig).
+     */
+    public static final Set<String> LOADER_FILES = Set.of(
+            "config/fml.toml", "config/neoforge-client.toml", "config/neoforge-common.toml",
+            "config/forge-client.toml", "config/forge-common.toml", "config/fabric/indigo-renderer.properties");
+
+    /** En mods, resourcepacks y shaderpacks solo se quitan los archivos sueltos, no las carpetas que crean los mods. */
+    public static boolean looseOnly(String relFolder) {
+        return StreamSession.STREAMED.contains(relFolder.replace('\\', '/').toLowerCase(Locale.ROOT));
+    }
+
+    /** true si ese archivo (ruta relativa) se deja siempre donde está. */
+    public static boolean keep(String rel) {
+        return LOADER_FILES.contains(rel.replace('\\', '/').toLowerCase(Locale.ROOT));
+    }
+
     private CleanFolders() {}
 
     public static boolean all(Instance inst) {
@@ -43,18 +62,10 @@ public final class CleanFolders {
             String rel = PackFile.normalizePath(f);
             if (rel != null) out.putIfAbsent(rel.toLowerCase(Locale.ROOT), rel);
         }
-        if (all(inst) && Files.isDirectory(base)) {
-            try (Stream<Path> s = Files.list(base)) {
-                for (Path p : s.filter(Files::isDirectory).toList()) {
-                    String name = p.getFileName().toString();
-                    String low = name.toLowerCase(Locale.ROOT);
-                    if (name.startsWith(".") || PROTECTED.contains(low)) continue;
-                    out.putIfAbsent(low, name);
-                }
-            }
-            // Las del pack aunque aún no existan (se crean al colocar la sesión).
-            for (String s : StreamSession.STREAMED) out.putIfAbsent(s, s);
-        }
+        // «Todas»: mods, resource packs y shaders, que es donde lo ajeno cambia el juego. Lo que el juego y los mods
+        // crean solos (ajustes en config, carpetas de shaders descomprimidos...) se deja: si no, se perderían los
+        // ajustes del jugador en cada reparación.
+        if (all(inst)) for (String s : StreamSession.STREAMED) out.putIfAbsent(s, s);
         return new ArrayList<>(out.values());
     }
 }
