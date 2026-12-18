@@ -271,10 +271,10 @@ final class Theme {
         l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         l.setToolTipText(url);
         l.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { browse(l, url); }
             @Override public void mouseEntered(MouseEvent e) { l.setForeground(Color.WHITE); }
             @Override public void mouseExited(MouseEvent e) { l.setForeground(LINK); }
         });
+        Ui.onClick(l, () -> browse(l, url));
         return l;
     }
 

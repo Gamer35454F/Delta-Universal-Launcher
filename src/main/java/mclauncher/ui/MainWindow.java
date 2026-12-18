@@ -182,7 +182,7 @@ public class MainWindow extends JFrame {
 
     private int updateOffered;
 
-    /** La ventana se abrió (esta versión funciona); busca versiones nuevas ahora y cada 30 minutos. */
+    /** La ventana se abrió (esta versión funciona); busca versiones nuevas ahora y cada 5 minutos. */
     private void startUpdateChecks() {
         javax.swing.Timer healthy = new javax.swing.Timer(3000, e -> mclauncher.update.Updater.markHealthy());
         healthy.setRepeats(false);
@@ -191,7 +191,7 @@ public class MainWindow extends JFrame {
         if (!cfg.configured()) return;
         Thread t = new Thread(() -> {
             long first = Long.getLong("launcher.updateFirstCheckMs", 8000);
-            long every = Long.getLong("launcher.updateEveryMs", 30 * 60_000L);
+            long every = Long.getLong("launcher.updateEveryMs", 5 * 60_000L);
             try {
                 Thread.sleep(first);
             } catch (InterruptedException e) {
@@ -203,6 +203,7 @@ public class MainWindow extends JFrame {
                     if (r != null) SwingUtilities.invokeLater(() -> offerUpdate(r));
                 } catch (Exception e) {
                     log("No se pudo buscar actualizaciones del launcher: " + e.getMessage());
+                    mclauncher.update.Updater.log("No se pudo buscar: " + e.getMessage());
                 }
                 try {
                     Thread.sleep(every);
@@ -347,10 +348,8 @@ public class MainWindow extends JFrame {
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
                 @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
-                @Override public void mouseClicked(MouseEvent e) {
-                    if (SwingUtilities.isLeftMouseButton(e)) action.run();
-                }
             });
+            Ui.onClick(this, action);
         }
 
         @Override protected void paintComponent(Graphics g0) {
@@ -453,10 +452,8 @@ public class MainWindow extends JFrame {
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
                 @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
-                @Override public void mouseClicked(MouseEvent e) {
-                    if (SwingUtilities.isLeftMouseButton(e)) clicked();
-                }
             });
+            Ui.onClick(this, this::clicked);
         }
 
         abstract void clicked();

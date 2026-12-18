@@ -14,6 +14,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 final class Ui {
+
+    /**
+     * Clic fiable para componentes propios: se dispara al soltar el botón izquierdo encima del componente, aunque el
+     * ratón se haya movido un poco al pulsar. (El mouseClicked de Swing se pierde con 1 píxel de movimiento, y había
+     * que pulsar varias veces.)
+     */
+    static void onClick(JComponent c, Runnable action) {
+        c.addMouseListener(new java.awt.event.MouseAdapter() {
+            private boolean armed;
+
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                armed = javax.swing.SwingUtilities.isLeftMouseButton(e) && !e.isPopupTrigger();
+            }
+
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                boolean fire = armed && javax.swing.SwingUtilities.isLeftMouseButton(e) && c.contains(e.getPoint());
+                armed = false;
+                if (fire) action.run();
+            }
+        });
+    }
     private Ui() {}
 
     /** Añade estilo FlatLaf al que ya tenga el componente (las claves nuevas ganan). */

@@ -401,7 +401,7 @@ final class SettingsPage extends JPanel {
 
         return column(
                 card("Versión", "Si algo falla, copia esto y pégalo junto con el registro al pedir ayuda.", copy, text),
-                card("Actualizaciones", "El launcher se actualiza solo: busca versiones nuevas al abrirse y cada 30 minutos, y las instala al reiniciarlo.", checkUpdate, updateState),
+                card("Actualizaciones", "El launcher se actualiza solo: busca versiones nuevas al abrirse y cada 5 minutos, y las instala al reiniciarlo.", checkUpdate, updateState),
                 card("Registro", "Lo que hace el launcher: descargas, instalaciones y errores.", null, indent(logButtons)),
                 card("Condiciones de uso", settings.termsAcceptedAt == null || settings.termsAcceptedAt.isBlank()
                         ? "Las que aceptaste al abrir el launcher." : "Aceptadas el " + settings.termsAcceptedAt + ".", terms));

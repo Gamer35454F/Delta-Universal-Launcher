@@ -1,9 +1,9 @@
 {
-  "build": 2,
-  "version": "0.3.1",
-  "file": "launcher-2.jar",
-  "sha256": "ddc5a9a333eca57b3fc5e3ae7aca400b1ccce76dad4de2291e2a10e9b3611c4a",
-  "size": 4235984,
+  "build": 3,
+  "version": "0.3.2",
+  "file": "launcher-3.jar",
+  "sha256": "093ea556ca27b71ce33e2d1e754c2b69e931f73bd94e8686f03ba4b227f366e8",
+  "size": 4237419,
   "date": "2026-12-18",
-  "notes": "Al instalar o reparar ya no se quitan los ajustes del juego ni de los mods (config) ni los shaders que crean los mods: solo mods y packs que no son de la instancia. Se guardan solo las 3 copias de seguridad más recientes."
+  "notes": "Los clics en la barra lateral, las tarjetas y las pestañas ya no se pierden si el ratón se mueve un poco al pulsar: se cambia de página a la primera. El launcher busca actualizaciones cada 5 minutos."
 }

@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 
 /**
  * Actualizaciones del launcher. El desarrollador publica en el repositorio de GitHub (carpeta updates/) un jar firmado
- * (tools/PublishUpdate.java). El launcher lo busca al abrirse y cada 30 minutos, comprueba la firma y la huella, y lo
+ * (tools/PublishUpdate.java). El launcher lo busca al abrirse y cada 5 minutos, comprueba la firma y la huella, y lo
  * guarda en %APPDATA%/.instancelauncher/update/. Se usa al volver a abrir el launcher ({@link Boot}).
  */
 public final class Updater {
@@ -37,9 +37,15 @@ public final class Updater {
         GitHubStore store = new GitHubStore(cfg, () -> null);
         byte[] manifest = store.readRepoFile(REPO_DIR + "/latest.json");
         byte[] sig = store.readRepoFile(REPO_DIR + "/latest.sig");
-        if (manifest == null || sig == null) return null;
+        if (manifest == null || sig == null) {
+            logOnce("No hay ninguna versión publicada en " + REPO_DIR + "/");
+            return null;
+        }
         Release r = Release.verify(manifest, sig);
-        if (r.build() <= Version.BUILD) return null;
+        if (r.build() <= Version.BUILD) {
+            logOnce("Al día: la publicada es la compilación " + r.build() + " y esta es la " + Version.BUILD);
+            return null;
+        }
         if (r.build() == badBuild()) return null;
         Release ready = downloaded();
         if (ready != null && ready.build() >= r.build()) return ready;
@@ -211,7 +217,16 @@ public final class Updater {
         System.exit(0);
     }
 
-    static void log(String line) {
+    private static volatile String lastLogged;
+
+    /** Como log, pero sin repetir la misma línea en cada búsqueda. */
+    private static void logOnce(String line) {
+        if (line.equals(lastLogged)) return;
+        lastLogged = line;
+        log(line);
+    }
+
+    public static void log(String line) {
         try {
             Files.createDirectories(dir());
             Path f = dir().resolve("update.log");

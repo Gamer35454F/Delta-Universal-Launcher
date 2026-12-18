@@ -399,8 +399,8 @@ final class InstanceFilesPage extends JPanel {
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
                 @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
-                @Override public void mouseClicked(MouseEvent e) { selectTab(c); }
             });
+            Ui.onClick(this, () -> selectTab(c));
         }
 
         @Override public Dimension getPreferredSize() { return getLayout().preferredLayoutSize(this); }
