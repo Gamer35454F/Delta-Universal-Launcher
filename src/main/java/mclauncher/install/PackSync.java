@@ -95,8 +95,10 @@ public final class PackSync {
         List<PackFile> copies = new ArrayList<>();
         int unchanged = 0;
         // Ocultados con una versión anterior de ModDisguise: se vuelven a poner desde el original.
-        java.util.Map<String, Disguised> wasHidden = previous.disguised == null || previous.disguiseVersion < ModDisguise.VERSION
+        java.util.Map<String, Disguised> wasHidden = previous.disguised == null || previous.disguiseVersion < ModDisguise.COMPATIBLE
                 ? java.util.Map.of() : previous.disguised;
+        // Ocultados con una versión compatible: solo se rehacen los que ahora se tratan distinto (p. ej. FancyMenu).
+        boolean recheck = previous.disguiseVersion < ModDisguise.VERSION;
         java.util.Map<String, Disguised> hidden = new java.util.HashMap<>();
         List<PackFile> toHide = new ArrayList<>();
 
@@ -116,7 +118,8 @@ public final class PackSync {
                     continue;
                 }
                 Disguised was = wasHidden.get(key(rel));
-                if (hide && was != null && f.sha1.equalsIgnoreCase(was.from) && was.sha1 != null && Hashing.matches(target, was.sha1)) {
+                if (hide && was != null && f.sha1.equalsIgnoreCase(was.from) && was.sha1 != null && Hashing.matches(target, was.sha1)
+                        && !(recheck && ModDisguise.needsRedo(target))) {
                     hidden.put(key(rel), was); // ya estaba oculto y es la misma versión
                     unchanged++;
                     continue;

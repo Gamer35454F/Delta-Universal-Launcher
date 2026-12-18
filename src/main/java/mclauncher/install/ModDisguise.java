@@ -46,7 +46,23 @@ public final class ModDisguise {
     private static final Set<String> TOML_IMAGES = Set.of("logofile", "iconfile", "catalogueimageicon", "cataloguebackground");
 
     /** Sube cuando cambia lo que se oculta: las instalaciones con una versión anterior se vuelven a preparar. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
+    /**
+     * Desde esta versión no hace falta rehacerlo todo: la 3 solo trata distinto a los mods de {@link #KEEP} y a los
+     * que usan sus propias imágenes, y eso se ve en el archivo ya instalado ({@link #needsRedo}).
+     */
+    public static final int COMPATIBLE = 2;
+
+    /** Mods a los que se deja el nombre y la descripción (disguise-keep.txt). */
+    private static final Set<String> KEEP = keepList();
+
+    /** El modId de los TOML y el id de Fabric/Quilt. */
+    /** Un nombre puesto por {@link #label} (en TOML o en JSON). */
+    private static final java.util.regex.Pattern HIDDEN_NAME =
+            java.util.regex.Pattern.compile("(?i)(displayName|\"name\")\\s*[=:]\\s*\"Mod [0-9a-f]{6}\"");
+
+    private static final java.util.regex.Pattern TOML_MOD_ID =
+            java.util.regex.Pattern.compile("(?m)^\\s*modId\\s*=\\s*[\"']([^\"']+)[\"']");
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
@@ -120,25 +136,56 @@ public final class ModDisguise {
         Path tmp = jar.resolveSibling(jar.getFileName() + ".disguise.tmp");
         try (ZipFile zip = new ZipFile(jar.toFile());
              ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(tmp))) {
-            // Primero los datos del mod (pequeños): así se sabe qué imágenes eran su icono.
-            Set<String> images = new java.util.HashSet<>();
-            java.util.Map<String, byte[]> meta = new java.util.HashMap<>();
+            // Primero los datos del mod (pequeños): su id, su descripción y qué imágenes eran su icono.
+            java.util.Map<String, String> texts = new java.util.LinkedHashMap<>();
             for (String name : new String[]{"META-INF/neoforge.mods.toml", "META-INF/mods.toml", FABRIC, QUILT}) {
                 ZipEntry e = zip.getEntry(name);
                 if (e == null || e.isDirectory()) continue;
-                String text;
                 try (InputStream in = zip.getInputStream(e)) {
-                    text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                    texts.put(name, new String(in.readAllBytes(), StandardCharsets.UTF_8));
                 }
-                String changed = TOML.contains(name) ? toml(text, label, images)
-                        : name.equals(FABRIC) ? fabric(text, label, images) : quilt(text, label, images);
+            }
+            Set<String> descriptions = new java.util.HashSet<>();
+            Set<String> images = new java.util.HashSet<>();
+            boolean keep = false;
+            for (var t : texts.entrySet()) {
+                // Primera pasada sin cambiar nada: solo para saber ids, descripciones e imágenes.
+                Set<String> found = new java.util.HashSet<>();
+                if (TOML.contains(t.getKey())) {
+                    toml(t.getValue(), label, found, true, descriptions);
+                    var m = TOML_MOD_ID.matcher(t.getValue());
+                    while (m.find()) keep |= KEEP.contains(m.group(1).toLowerCase(Locale.ROOT));
+                } else {
+                    JsonObject o = parse(t.getValue());
+                    JsonObject md = t.getKey().equals(QUILT) ? quiltMeta(o) : o;
+                    String id = t.getKey().equals(QUILT) ? (o.has("quilt_loader") && o.get("quilt_loader").isJsonObject()
+                            && o.getAsJsonObject("quilt_loader").has("id") ? o.getAsJsonObject("quilt_loader").get("id").getAsString() : null)
+                            : (o.has("id") ? o.get("id").getAsString() : null);
+                    if (id != null) keep |= KEEP.contains(id.toLowerCase(Locale.ROOT));
+                    if (md != null && md.has("description") && md.get("description").isJsonPrimitive()) descriptions.add(md.get("description").getAsString());
+                    if (md != null) icons(md.get("icon"), found);
+                }
+                images.addAll(found);
+            }
+            for (String name : rootImages(zip)) images.add(name);
+
+            // Lo que el propio código del mod usa: sus imágenes no se vacían, y si comprueba su descripción
+            // (como FancyMenu) se le dejan el nombre y la descripción.
+            Set<String> used = codeUses(zip, images, descriptions);
+            keep |= used.contains(DESCRIPTION_IN_CODE);
+
+            java.util.Map<String, byte[]> meta = new java.util.HashMap<>();
+            for (var t : texts.entrySet()) {
+                String name = t.getKey(), text = t.getValue();
+                String changed = TOML.contains(name) ? toml(text, label, new java.util.HashSet<>(), keep, null)
+                        : name.equals(FABRIC) ? fabric(text, label, new java.util.HashSet<>(), keep)
+                        : quilt(text, label, new java.util.HashSet<>(), keep);
                 meta.put(name, changed.getBytes(StandardCharsets.UTF_8));
             }
             Set<String> blank = new java.util.HashSet<>();
             for (String img : images) {
-                String p = img.replace('\\', '/');
-                while (p.startsWith("/")) p = p.substring(1);
-                blank.add(p.toLowerCase(Locale.ROOT));
+                String p = norm(img);
+                if (!used.contains(p)) blank.add(p);
             }
 
             Enumeration<? extends ZipEntry> en = zip.entries();
@@ -152,7 +199,7 @@ public final class ModDisguise {
                 out.putNextEntry(ne);
                 if (!e.isDirectory()) {
                     if (meta.containsKey(name)) out.write(meta.get(name));
-                    else if (isImage(name) && (name.indexOf('/') < 0 || blank.contains(name.toLowerCase(Locale.ROOT)))) out.write(BLANK_PNG);
+                    else if (isImage(name) && blank.contains(name.toLowerCase(Locale.ROOT))) out.write(BLANK_PNG);
                     else try (InputStream in = zip.getInputStream(e)) { in.transferTo(out); }
                 }
                 out.closeEntry();
@@ -211,6 +258,14 @@ public final class ModDisguise {
      * Recorre el texto respetando textos entre comillas, comentarios y tablas en línea ({ modId = ..., ... }).
      */
     static String toml(String s, String label, Set<String> images) {
+        return toml(s, label, images, false, null);
+    }
+
+    /**
+     * @param keep        deja el nombre y la descripción como están (mods de {@link #KEEP})
+     * @param descriptions si no es null, aquí se apuntan las descripciones encontradas
+     */
+    static String toml(String s, String label, Set<String> images, boolean keep, Set<String> descriptions) {
         StringBuilder out = new StringBuilder(s.length());
         int n = s.length(), i = 0;
         char prev = '\n'; // último carácter significativo fuera de textos
@@ -237,7 +292,12 @@ public final class ModDisguise {
                 if (k < n && s.charAt(k) == '=') {
                     String key = s.substring(i, j).toLowerCase(Locale.ROOT);
                     boolean name = key.equals("displayname");
-                    if (name || TOML_DROP.contains(key)) {
+                    if (descriptions != null && key.equals("description")) {
+                        int v = skipBlank(s, k + 1);
+                        descriptions.add(unquote(s.substring(v, valueEnd(s, v))));
+                    }
+                    boolean kept = keep && (name || key.equals("description"));
+                    if (!kept && (name || TOML_DROP.contains(key))) {
                         int v = skipBlank(s, k + 1);
                         int ve = valueEnd(s, v);
                         if (TOML_IMAGES.contains(key)) images.add(unquote(s.substring(v, ve)));
@@ -338,30 +398,160 @@ public final class ModDisguise {
     }
 
     static String fabric(String text, String label, Set<String> images) {
+        return fabric(text, label, images, false);
+    }
+
+    static String fabric(String text, String label, Set<String> images, boolean keep) {
         JsonObject o = parse(text);
         icons(o.get("icon"), images);
-        o.addProperty("name", label);
-        for (String k : new String[]{"icon", "description", "contact"}) o.remove(k);
+        if (!keep) o.addProperty("name", label);
+        for (String k : keep ? new String[]{"icon", "contact"} : new String[]{"icon", "description", "contact"}) o.remove(k);
         return GSON.toJson(o);
     }
 
     static String quilt(String text, String label, Set<String> images) {
+        return quilt(text, label, images, false);
+    }
+
+    static String quilt(String text, String label, Set<String> images, boolean keep) {
         JsonObject o = parse(text);
         JsonElement loader = o.get("quilt_loader");
         if (loader != null && loader.isJsonObject()) {
             JsonObject l = loader.getAsJsonObject();
             JsonObject meta = l.has("metadata") && l.get("metadata").isJsonObject() ? l.getAsJsonObject("metadata") : new JsonObject();
             icons(meta.get("icon"), images);
-            meta.addProperty("name", label);
-            for (String k : new String[]{"icon", "description", "contact"}) meta.remove(k);
+            if (!keep) meta.addProperty("name", label);
+            for (String k : keep ? new String[]{"icon", "contact"} : new String[]{"icon", "description", "contact"}) meta.remove(k);
             l.add("metadata", meta);
         }
         return GSON.toJson(o);
+    }
+
+    private static JsonObject quiltMeta(JsonObject o) {
+        if (!o.has("quilt_loader") || !o.get("quilt_loader").isJsonObject()) return null;
+        JsonObject l = o.getAsJsonObject("quilt_loader");
+        return l.has("metadata") && l.get("metadata").isJsonObject() ? l.getAsJsonObject("metadata") : null;
     }
 
     private static JsonObject parse(String text) {
         JsonReader r = new JsonReader(new StringReader(text.startsWith("\uFEFF") ? text.substring(1) : text));
         r.setLenient(true);
         return JsonParser.parseReader(r).getAsJsonObject();
+    }
+
+    // ------------------------------------------------------------------ mods que usan sus propios datos
+
+    /** Marca en {@link #codeUses}: el código contiene la descripción del mod (la comprueba, como FancyMenu). */
+    private static final String DESCRIPTION_IN_CODE = "\0descripcion";
+
+    private static String norm(String img) {
+        String p = img.replace('\\', '/');
+        while (p.startsWith("/")) p = p.substring(1);
+        return p.toLowerCase(Locale.ROOT);
+    }
+
+    /** Imágenes sueltas en la raíz del .jar (los launchers las usan como icono). */
+    private static java.util.List<String> rootImages(ZipFile zip) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        Enumeration<? extends ZipEntry> en = zip.entries();
+        while (en.hasMoreElements()) {
+            String n = en.nextElement().getName();
+            if (n.indexOf('/') < 0 && isImage(n)) out.add(n);
+        }
+        return out;
+    }
+
+    /**
+     * Qué usa el código del mod (sus .class): de {@code images}, las que nombra (en minúsculas, como {@link #norm});
+     * y {@link #DESCRIPTION_IN_CODE} si contiene alguna de sus descripciones.
+     */
+    private static Set<String> codeUses(ZipFile zip, Set<String> images, Set<String> descriptions) throws IOException {
+        java.util.Map<String, String> byBase = new java.util.HashMap<>(); // nombre del archivo → ruta
+        for (String img : images) {
+            String p = norm(img);
+            byBase.put(p.substring(p.lastIndexOf('/') + 1), p);
+        }
+        java.util.List<String> descs = new java.util.ArrayList<>();
+        for (String d : descriptions) {
+            String t = d.trim();
+            int nl = t.indexOf('\n');
+            if (nl > 0) t = t.substring(0, nl).trim();
+            if (t.length() > 40) t = t.substring(0, 40);
+            // Las cadenas de los .class van en UTF-8: se buscan igual, byte a byte.
+            if (t.length() >= 12) descs.add(new String(t.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1));
+        }
+        Set<String> used = new java.util.HashSet<>();
+        if (byBase.isEmpty() && descs.isEmpty()) return used;
+        Enumeration<? extends ZipEntry> en = zip.entries();
+        while (en.hasMoreElements()) {
+            ZipEntry e = en.nextElement();
+            if (e.isDirectory() || !e.getName().endsWith(".class")) continue;
+            String s;
+            try (InputStream in = zip.getInputStream(e)) {
+                s = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
+            }
+            for (var b : byBase.entrySet()) if (s.contains(b.getKey())) used.add(b.getValue());
+            for (String d : descs) if (s.contains(d)) used.add(DESCRIPTION_IN_CODE);
+        }
+        return used;
+    }
+
+    /**
+     * Para lo ocultado con una versión anterior ({@link #COMPATIBLE}): ¿hay que rehacer este .jar ya instalado? Sí
+     * si es de un mod de {@link #KEEP} o si su código usa una imagen que se dejó en blanco. Se mira el propio archivo:
+     * el código y los ids no cambian al ocultarlo.
+     */
+    public static boolean needsRedo(Path jar) {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (String name : new String[]{"META-INF/neoforge.mods.toml", "META-INF/mods.toml", FABRIC, QUILT}) {
+                ZipEntry e = zip.getEntry(name);
+                if (e == null || e.isDirectory()) continue;
+                String text;
+                try (InputStream in = zip.getInputStream(e)) {
+                    text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                }
+                if (TOML.contains(name)) {
+                    var m = TOML_MOD_ID.matcher(text);
+                    boolean listed = false;
+                    while (m.find()) listed |= KEEP.contains(m.group(1).toLowerCase(Locale.ROOT));
+                    // Solo si se le cambió el nombre (con una versión anterior): ya hecho bien, no se toca.
+                    if (listed && HIDDEN_NAME.matcher(text).find()) return true;
+                } else {
+                    JsonObject o = parse(text);
+                    JsonElement id = name.equals(QUILT) && o.has("quilt_loader") && o.get("quilt_loader").isJsonObject()
+                            ? o.getAsJsonObject("quilt_loader").get("id") : o.get("id");
+                    if (id != null && id.isJsonPrimitive() && KEEP.contains(id.getAsString().toLowerCase(Locale.ROOT))
+                            && HIDDEN_NAME.matcher(text).find()) return true;
+                }
+            }
+            // Imágenes que se dejaron en blanco (son exactamente BLANK_PNG).
+            Set<String> blanked = new java.util.HashSet<>();
+            Enumeration<? extends ZipEntry> en = zip.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                if (e.isDirectory() || !isImage(e.getName()) || e.getSize() != BLANK_PNG.length) continue;
+                try (InputStream in = zip.getInputStream(e)) {
+                    if (java.util.Arrays.equals(in.readAllBytes(), BLANK_PNG)) blanked.add(e.getName());
+                }
+            }
+            return !blanked.isEmpty() && !codeUses(zip, blanked, Set.of()).isEmpty();
+        } catch (IOException | RuntimeException e) {
+            return false; // no es un .jar legible: se deja como está
+        }
+    }
+
+    private static Set<String> keepList() {
+        Set<String> out = new java.util.HashSet<>();
+        try (InputStream in = ModDisguise.class.getResourceAsStream("/mclauncher/install/disguise-keep.txt")) {
+            if (in == null) return Set.of("fancymenu");
+            for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                int hash = line.indexOf('#');
+                String id = (hash >= 0 ? line.substring(0, hash) : line).trim().toLowerCase(Locale.ROOT);
+                if (!id.isEmpty()) out.add(id);
+            }
+        } catch (IOException e) {
+            out.add("fancymenu");
+        }
+        return Set.copyOf(out);
     }
 }

@@ -1,9 +1,9 @@
 {
-  "build": 5,
-  "version": "0.3.4",
-  "file": "launcher-5.jar",
-  "sha256": "9c6c06819bcb608d6867d3ea0c3c3d7330853ed7e74e51ec83a198a052d8c929",
-  "size": 4251658,
+  "build": 6,
+  "version": "0.3.5",
+  "file": "launcher-6.jar",
+  "sha256": "3222ba06e1978af219292704eaedb03e1b1ecca90691d3b6d4b3f87352e500fb",
+  "size": 4256103,
   "date": "2026-12-18",
-  "notes": "Arregla el error «Las claves del contenido cambiaron» al instalar o iniciar sesión, y los iconos que no se cargaban."
+  "notes": "Arregla «Modified FancyMenu jar found!»: FancyMenu conserva su nombre y descripción, y los mods que usan sus propias imágenes ya no las pierden. Pulsa Reparar en la instancia."
 }

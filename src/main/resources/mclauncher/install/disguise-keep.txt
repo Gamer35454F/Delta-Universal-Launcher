@@ -1,0 +1,10 @@
+# Mods que comprueban sus propios datos al arrancar y se niegan a funcionar si cambian.
+# A estos se les deja el nombre y la descripción tal cual. Igualmente se les quita el icono y los enlaces para los
+# launchers y cambia su huella, así que Modrinth y CurseForge no los encuentran por huella.
+#
+# Uno por línea: el modId (el «modId» de neoforge.mods.toml / mods.toml, o el «id» de fabric.mod.json).
+# Además de estos, el launcher detecta solo los mods cuyo código contiene su propia descripción.
+
+# «Modified FancyMenu jar found! Please download a valid build...»: exige el nombre «FancyMenu», su descripción
+# original y la licencia DSMSLv3 (de.keksuccino.fancymenu.util.auth.ModValidator).
+fancymenu
