@@ -108,7 +108,7 @@ public final class Vault {
 
     /** La clave del contenido cambió (se quitó a alguien): hay que volver a iniciar sesión. */
     public static final class KeyChangedException extends IOException {
-        KeyChangedException() { super("Las claves del contenido cambiaron. Vuelve a iniciar sesión."); }
+        KeyChangedException() { super("No se pudo descifrar el contenido descargado de GitHub. Cierra y vuelve a abrir el launcher; si sigue pasando, envía el registro (Ajustes) al administrador."); }
     }
 
     private final VaultStore store;
@@ -280,7 +280,7 @@ public final class Vault {
         byte[] raw = store.read(ADMIN);
         if (raw == null) throw new IOException("Falta el archivo de administración en el repositorio.");
         try {
-            byte[] plain = VaultCrypto.decrypt(u.adminKey(), raw, "admin:v" + u.adminVersion());
+            byte[] plain = decrypt(u.adminKey(), raw, "admin:v" + u.adminVersion(), ADMIN, () -> store.readFresh(ADMIN));
             return Json.GSON.fromJson(new String(plain, StandardCharsets.UTF_8), AdminSecrets.class).token();
         } catch (GeneralSecurityException e) {
             throw new KeyChangedException();
@@ -409,7 +409,7 @@ public final class Vault {
         byte[] raw = store.read(MANIFEST);
         if (raw == null) return new Manifest();
         try {
-            byte[] plain = VaultCrypto.decrypt(u.key(), raw, "manifest:v" + u.keyVersion());
+            byte[] plain = decrypt(u.key(), raw, "manifest:v" + u.keyVersion(), MANIFEST, () -> store.readFresh(MANIFEST));
             Manifest m = Json.GSON.fromJson(new String(plain, StandardCharsets.UTF_8), Manifest.class);
             if (m.instances == null) m.instances = new ArrayList<>();
             for (Instance i : m.instances) {
@@ -448,8 +448,10 @@ public final class Vault {
     }
 
     /** El archivo cifrado tal como está en el repositorio, uniendo los trozos si los tiene. */
-    private byte[] readBlob(String id) throws IOException {
-        byte[] raw = store.read(FILES + id + ".bin");
+    private byte[] readBlob(String id) throws IOException { return readBlob(id, false); }
+
+    private byte[] readBlob(String id, boolean fresh) throws IOException {
+        byte[] raw = fresh ? store.readFresh(FILES + id + ".bin") : store.read(FILES + id + ".bin");
         if (raw == null) throw new IOException("Falta un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
         if (raw.length > 64 || raw.length < PARTS_MAGIC.length
                 || !Arrays.equals(Arrays.copyOf(raw, PARTS_MAGIC.length), PARTS_MAGIC)) return raw;
@@ -465,7 +467,7 @@ public final class Vault {
         if (n < 1 || n > 64 || total < 0 || total > (long) n * PART) throw new IOException("Archivo del contenido dañado.");
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream((int) total);
         for (int i = 0; i < n; i++) {
-            byte[] part = store.read(FILES + id + ".p" + i);
+            byte[] part = fresh ? store.readFresh(FILES + id + ".p" + i) : store.read(FILES + id + ".p" + i);
             if (part == null) throw new IOException("Falta un trozo de un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
             out.write(part);
         }
@@ -484,7 +486,7 @@ public final class Vault {
         if (id == null || !id.matches("[0-9a-f]{32}")) throw new IOException("Archivo no válido en el contenido");
         byte[] raw = readBlob(id);
         try {
-            return VaultCrypto.decrypt(u.key(), raw, "blob:" + id);
+            return decrypt(u.key(), raw, "blob:" + id, FILES + id + ".bin", () -> readBlob(id, true));
         } catch (GeneralSecurityException e) {
             throw new KeyChangedException();
         }
@@ -589,6 +591,37 @@ public final class Vault {
     }
 
     // ------------------------------------------------------------------ internos
+
+    /** Dónde se anotan los problemas al descifrar (el registro del launcher); por defecto, en ningún sitio. */
+    public static volatile java.util.function.Consumer<String> diagnostics = line -> { };
+
+    private interface Reader {
+        byte[] read() throws IOException;
+    }
+
+    /**
+     * Descifra lo leído y, si no se puede, lo descarga otra vez sin caché y vuelve a probar: una copia guardada dañada
+     * o una descarga cortada no son un cambio de claves. Solo si tampoco vale así es que las claves cambiaron.
+     */
+    private byte[] decrypt(byte[] key, byte[] raw, String aad, String path, Reader fresh) throws IOException, GeneralSecurityException {
+        try {
+            return VaultCrypto.decrypt(key, raw, aad);
+        } catch (GeneralSecurityException first) {
+            String from = store.lastSource();
+            diagnostics.accept("No se pudo descifrar " + path + " (" + raw.length + " bytes" + (from == null ? "" : ", de " + from)
+                    + "): se descarga otra vez.");
+            byte[] again = fresh.read();
+            if (again == null) throw new IOException("Falta un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
+            try {
+                return VaultCrypto.decrypt(key, again, aad);
+            } catch (GeneralSecurityException second) {
+                String from2 = store.lastSource();
+                diagnostics.accept("Tampoco se pudo descifrar al descargarlo otra vez (" + again.length + " bytes"
+                        + (from2 == null ? "" : ", de " + from2) + ", " + (Arrays.equals(raw, again) ? "igual" : "distinto") + ").");
+                throw second;
+            }
+        }
+    }
 
     private void reload() throws IOException {
         Accounts a = readAccounts(store);

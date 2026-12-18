@@ -109,7 +109,17 @@ public final class VaultRepository implements InstanceRepository {
         try {
             Files.createDirectories(tempDir());
             Path tmp = Files.createTempFile(tempDir(), "f", ".tmp");
-            Files.write(tmp, ctx.vault.blob(ctx.unlocked, file.localFile));
+            byte[] data;
+            try {
+                data = ctx.vault.blob(ctx.unlocked, file.localFile);
+            } catch (Vault.KeyChangedException e) {
+                // Jugador sin cuenta: si de verdad cambiaron las claves, se abren las nuevas con la llave del launcher.
+                Vault.Unlocked fresh = ctx.unlocked == null || ctx.unlocked.username() == null ? ctx.vault.reopenPublic() : null;
+                if (fresh == null) throw e;
+                ctx.unlocked = fresh;
+                data = ctx.vault.blob(fresh, file.localFile);
+            }
+            Files.write(tmp, data);
             return tmp;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -144,7 +154,7 @@ public final class VaultRepository implements InstanceRepository {
         if (u == null || ctx.vault == null) return false;
         // Sin commits nuevos no se descarga nada (se mira cada pocos segundos).
         String head = ctx.vault.head();
-        if (head != null && head.equals(lastHead) && ctx.manifest != null) return false;
+        if (head != null && head.equals(lastHead) && ctx.manifest != null) return loadImages(u, ctx.manifest);
         Vault.Manifest m;
         try {
             m = ctx.vault.manifest(u);
@@ -157,24 +167,43 @@ public final class VaultRepository implements InstanceRepository {
             m = ctx.vault.manifest(u);
         }
         lastHead = head;
-        Files.createDirectories(imageDir());
-        for (Instance i : m.instances) {
-            for (String id : new String[]{i.icon, i.banner}) {
-                if (id == null || images.containsKey(id)) continue;
-                try {
-                    Path p = imageDir().resolve(UUID.randomUUID() + ".img");
-                    Files.write(p, ctx.vault.blob(u, id));
-                    images.put(id, p);
-                } catch (IOException e) {
-                    // sin imagen: se dibuja la inicial
-                }
-            }
-        }
+        loadImages(u, m);
         Vault.Manifest old = ctx.manifest;
         // Nunca se vuelve atrás: una lectura de un commit anterior no tapa lo que ya se tiene.
         if (old != null && m.publishedAt < old.publishedAt) return false;
         ctx.manifest = m;
         return old == null || old.publishedAt != m.publishedAt;
+    }
+
+    /** Cuándo se volvió a probar una imagen que no se pudo cargar. */
+    private final Map<String, Long> imageFailedAt = new ConcurrentHashMap<>();
+
+    /**
+     * Descifra los iconos y fondos que aún no estén. Una imagen que falló se vuelve a probar en la siguiente vuelta
+     * (como mucho cada 20 s), no solo cuando haya contenido nuevo. true si se cargó alguna (hay que repintar).
+     */
+    private boolean loadImages(Vault.Unlocked u, Vault.Manifest m) throws IOException {
+        boolean any = false;
+        for (Instance i : m.instances) {
+            for (String id : new String[]{i.icon, i.banner}) {
+                if (id == null || images.containsKey(id)) continue;
+                Long failed = imageFailedAt.get(id);
+                if (failed != null && System.currentTimeMillis() - failed < 20_000) continue;
+                try {
+                    Files.createDirectories(imageDir());
+                    Path p = imageDir().resolve(UUID.randomUUID() + ".img");
+                    Files.write(p, ctx.vault.blob(u, id));
+                    images.put(id, p);
+                    imageFailedAt.remove(id);
+                    any = true;
+                } catch (IOException e) {
+                    // sin imagen por ahora: se dibuja la inicial y se vuelve a probar
+                    if (failed == null) Vault.diagnostics.accept("No se pudo cargar una imagen de «" + i.name + "»: " + e.getMessage());
+                    imageFailedAt.put(id, System.currentTimeMillis());
+                }
+            }
+        }
+        return any;
     }
 
     private String image(Vault.Unlocked u, byte[] png, Map<String, byte[]> blobs) throws IOException {

@@ -46,6 +46,8 @@ final class Ui {
     }
 
     static void error(Component parent, String title, Throwable e) {
+        // Errores envueltos (UncheckedIOException…): se muestra el de dentro, sin nombres de clases.
+        while (e instanceof java.io.UncheckedIOException && e.getCause() != null) e = e.getCause();
         String msg = e.getMessage() == null ? e.toString() : e.getMessage();
         error(parent, title, msg);
     }

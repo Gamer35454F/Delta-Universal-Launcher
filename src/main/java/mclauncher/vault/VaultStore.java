@@ -23,6 +23,12 @@ public interface VaultStore {
         if (uploaded != null) for (String p : puts.keySet()) uploaded.accept(p);
     }
 
+    /** Lee otra vez desde el origen, sin copias guardadas (cuando lo leído no se pudo descifrar). null si no existe. */
+    default byte[] readFresh(String path) throws IOException { return read(path); }
+
+    /** De dónde salió la última lectura de este hilo (para el registro), o null. */
+    default String lastSource() { return null; }
+
     /** Último commit (cambia con cada guardado), o null si no se sabe. Sirve para mirar cambios sin descargar nada. */
     default String head() { return null; }
 

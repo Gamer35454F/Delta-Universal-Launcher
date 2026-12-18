@@ -168,6 +168,7 @@ public class MainWindow extends JFrame {
         settingsPage = new SettingsPage(settings, this::saveSettingsQuietly, this::refreshAllProfiles);
         center.add(settingsPage, "settings");
         tidyLog();
+        mclauncher.vault.Vault.diagnostics = this::log;
         Starfield.setAnimationEnabled(settings.animatedBackground);
         mclauncher.util.Downloads.setParallel(settings.downloadThreads);
         root.add(center, BorderLayout.CENTER);

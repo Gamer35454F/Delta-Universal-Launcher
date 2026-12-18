@@ -1,9 +1,9 @@
 {
-  "build": 4,
-  "version": "0.3.3",
-  "file": "launcher-4.jar",
-  "sha256": "3d8801834f9d294cf9a3a8ae120be2d27abae02ab5a75fb3cd15b5cb46de7f6c",
-  "size": 4248752,
+  "build": 5,
+  "version": "0.3.4",
+  "file": "launcher-5.jar",
+  "sha256": "9c6c06819bcb608d6867d3ea0c3c3d7330853ed7e74e51ec83a198a052d8c929",
+  "size": 4251658,
   "date": "2026-12-18",
-  "notes": "Los mods se instalan sin nombre, icono ni descripción visibles en Modrinth, Prism o CurseForge, y los packs de texturas y shaders con otra huella. La carpeta config ya no se limpia nunca. El registro solo guarda lo necesario. Si ya tenías la instancia, pulsa Reparar."
+  "notes": "Arregla el error «Las claves del contenido cambiaron» al instalar o iniciar sesión, y los iconos que no se cargaban."
 }

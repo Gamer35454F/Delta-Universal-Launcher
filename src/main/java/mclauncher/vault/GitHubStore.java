@@ -71,6 +71,7 @@ public final class GitHubStore implements VaultStore {
             GitHubApi.Response r = GitHubApi.get(url, rt == null ? null : "token " + rt);
             if (r.status() == 200) {
                 cache(path, r.body());
+                SOURCE.set("raw");
                 return r.body();
             }
             if (rt != null && (r.status() == 404 || r.status() == 401 || r.status() == 403)) {
@@ -92,9 +93,38 @@ public final class GitHubStore implements VaultStore {
             throw GitHubApi.error("No se pudo leer " + path, r);
         } catch (IOException e) {
             byte[] cached = cached(path);
-            if (cached != null) return cached;
+            if (cached != null) {
+                SOURCE.set("caché, porque " + e.getMessage());
+                return cached;
+            }
             throw e;
         }
+    }
+
+    /** De dónde salió la última lectura de este hilo (raw, api, caché): para el registro cuando algo no se descifra. */
+    private static final ThreadLocal<String> SOURCE = new ThreadLocal<>();
+
+    @Override public String lastSource() { return SOURCE.get(); }
+
+    /**
+     * Vuelve a descargar un archivo sin caché ni CDN (por la API, con el token que haya), para cuando lo leído no se
+     * pudo descifrar: una copia guardada dañada o una respuesta cortada no deben dejar al jugador sin instalar.
+     */
+    @Override public byte[] readFresh(String path) throws IOException {
+        dropCache(path);
+        String t = anyToken();
+        if (t != null) {
+            byte[] data = apiRead(path, t);
+            if (data != NOT_THERE) return data;
+        }
+        String url = cfg.rawBase + "/" + cfg.owner + "/" + cfg.repo + "/" + enc(cfg.branch) + "/"
+                + encPath(repoPath(path)) + "?fresh=" + System.nanoTime();
+        GitHubApi.Response r = GitHubApi.get(url, t == null ? null : "token " + t);
+        if (r.status() == 404) return null;
+        if (r.status() != 200) throw GitHubApi.error("No se pudo leer " + path, r);
+        cache(path, r.body());
+        SOURCE.set("raw de la rama");
+        return r.body();
     }
 
     /**
@@ -143,6 +173,7 @@ public final class GitHubStore implements VaultStore {
                 data = Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
             }
             cache(path, data);
+            SOURCE.set("api");
             return data;
         }
         if (r.status() == 404) return null;
@@ -333,7 +364,22 @@ public final class GitHubStore implements VaultStore {
         try {
             Path f = cacheFile(path);
             Files.createDirectories(f.getParent());
-            Files.write(f, data);
+            // Primero a un archivo aparte y luego se cambia de nombre: nunca queda una copia a medias.
+            Path tmp = Files.createTempFile(f.getParent(), "w", ".tmp");
+            try {
+                Files.write(tmp, data);
+                Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        } catch (IOException ignored) {
+            // la caché es opcional
+        }
+    }
+
+    private void dropCache(String path) {
+        try {
+            Files.deleteIfExists(cacheFile(path));
         } catch (IOException ignored) {
             // la caché es opcional
         }
