@@ -1,0 +1,228 @@
+package mclauncher.vault;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import mclauncher.AppPaths;
+
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collection;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/**
+ * Bóveda en un repositorio de GitHub. Los jugadores leen sin token (el contenido está cifrado); los administradores
+ * escriben con su propia sesión de GitHub, en un solo commit por operación. Lo leído se guarda en caché local
+ * (cifrado como viene) para poder abrir el launcher sin conexión.
+ */
+public final class GitHubStore implements VaultStore {
+    private final VaultConfig cfg;
+    private final Supplier<String> token;
+
+    public GitHubStore(VaultConfig cfg, Supplier<String> token) {
+        this.cfg = cfg;
+        this.token = token;
+    }
+
+    private String repoPath(String path) { return cfg.folder + "/" + path; }
+
+    private String api(String rest) { return cfg.apiBase + "/repos/" + cfg.owner + "/" + cfg.repo + rest; }
+
+    @Override public byte[] read(String path) throws IOException {
+        String t = token.get();
+        try {
+            GitHubApi.Response r;
+            if (t != null) {
+                r = GitHubApi.send("GET", api("/contents/" + encPath(repoPath(path)) + "?ref=" + enc(cfg.branch)), t, null);
+                if (r.status() == 200) {
+                    JsonObject o = GitHubApi.obj(r.json());
+                    byte[] data;
+                    if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
+                        data = Base64.getMimeDecoder().decode(o.get("content").getAsString());
+                    } else {
+                        // Más de 1 MB: se pide por su blob.
+                        GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + o.get("sha").getAsString()), t, null);
+                        if (b.status() != 200) throw GitHubApi.error("No se pudo leer " + path, b);
+                        data = Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
+                    }
+                    cache(path, data);
+                    return data;
+                }
+                if (r.status() == 404) return null;
+                // Token que ya no vale (caducado o revocado): se lee como un jugador más.
+            }
+            {
+                r = GitHubApi.get(cfg.rawBase + "/" + cfg.owner + "/" + cfg.repo + "/" + rawRef() + "/"
+                        + encPath(repoPath(path)) + "?t=" + System.currentTimeMillis() / 30_000);
+                if (r.status() == 200) {
+                    cache(path, r.body());
+                    return r.body();
+                }
+            }
+            if (r.status() == 404) return null;
+            throw GitHubApi.error("No se pudo leer " + path, r);
+        } catch (IOException e) {
+            byte[] cached = cached(path);
+            if (cached != null) return cached;
+            throw e;
+        }
+    }
+
+    private volatile String pinnedSha;
+    private volatile long pinnedAt;
+
+    /**
+     * Commit desde el que leen los jugadores: el último de la rama, fijado unos segundos para que la lista y sus
+     * archivos salgan del mismo commit (y sin la caché de raw.githubusercontent.com, que tarda en ver cambios).
+     */
+    private String rawRef() {
+        String sha = pinnedSha;
+        if (sha != null && System.currentTimeMillis() - pinnedAt < 20_000) return sha;
+        try {
+            GitHubApi.Response r = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), null, null);
+            if (r.status() == 200) {
+                sha = GitHubApi.obj(r.json()).getAsJsonObject("object").get("sha").getAsString();
+                if (sha.matches("[0-9a-f]{40}|[0-9a-f]{64}")) { // SHA-1 o SHA-256
+                    pinnedSha = sha;
+                    pinnedAt = System.currentTimeMillis();
+                    return sha;
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // sin la API (límite de peticiones o sin red): se lee de la rama
+        }
+        return enc(cfg.branch);
+    }
+
+    @Override public List<String> list(String prefix) throws IOException {
+        GitHubApi.Response r = GitHubApi.send("GET", api("/git/trees/" + enc(cfg.branch) + "?recursive=1"), token.get(), null);
+        if (r.status() == 401) r = GitHubApi.send("GET", api("/git/trees/" + enc(cfg.branch) + "?recursive=1"), null, null);
+        if (r.status() == 404 || r.status() == 409) return new ArrayList<>();
+        if (r.status() != 200) throw GitHubApi.error("No se pudo listar el repositorio", r);
+        List<String> out = new ArrayList<>();
+        String start = repoPath(prefix);
+        for (JsonElement e : GitHubApi.obj(r.json()).getAsJsonArray("tree")) {
+            JsonObject o = e.getAsJsonObject();
+            String p = o.get("path").getAsString();
+            if ("blob".equals(o.get("type").getAsString()) && p.startsWith(start)) out.add(p.substring(cfg.folder.length() + 1));
+        }
+        return out;
+    }
+
+    @Override public void commit(Map<String, byte[]> puts, Collection<String> deletes, String message) throws IOException {
+        String t = token.get();
+        if (t == null) throw new IOException("Hace falta iniciar sesión como administrador.");
+        GitHubApi.Response ref = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), t, null);
+        if (ref.status() == 404 || ref.status() == 409) {
+            throw new IOException("El repositorio " + cfg.fullName() + " está vacío o no tiene la rama " + cfg.branch
+                    + ". Créalo con un README para que tenga un primer commit.");
+        }
+        if (ref.status() != 200) throw GitHubApi.error("No se pudo leer la rama", ref);
+        String head = GitHubApi.obj(ref.json()).getAsJsonObject("object").get("sha").getAsString();
+        GitHubApi.Response commit = GitHubApi.send("GET", api("/git/commits/" + head), t, null);
+        if (commit.status() != 200) throw GitHubApi.error("No se pudo leer el último commit", commit);
+        String baseTree = GitHubApi.obj(commit.json()).getAsJsonObject("tree").get("sha").getAsString();
+
+        JsonArray tree = new JsonArray();
+        for (Map.Entry<String, byte[]> e : puts.entrySet()) {
+            if (e.getValue().length > 95L * 1024 * 1024) throw new IOException("Un archivo pasa de 95 MB y GitHub no lo admite: " + e.getKey());
+            JsonObject blob = new JsonObject();
+            blob.addProperty("content", Base64.getEncoder().encodeToString(e.getValue()));
+            blob.addProperty("encoding", "base64");
+            GitHubApi.Response b = GitHubApi.send("POST", api("/git/blobs"), t, blob);
+            if (b.status() != 201) throw GitHubApi.error("No se pudo subir un archivo", b);
+            tree.add(entry(repoPath(e.getKey()), GitHubApi.obj(b.json()).get("sha").getAsString()));
+        }
+        for (String d : deletes) tree.add(entry(repoPath(d), null));
+
+        JsonObject treeReq = new JsonObject();
+        treeReq.addProperty("base_tree", baseTree);
+        treeReq.add("tree", tree);
+        GitHubApi.Response tr = GitHubApi.send("POST", api("/git/trees"), t, treeReq);
+        if (tr.status() != 201) throw GitHubApi.error("No se pudo preparar el commit", tr);
+
+        JsonObject c = new JsonObject();
+        c.addProperty("message", message);
+        c.addProperty("tree", GitHubApi.obj(tr.json()).get("sha").getAsString());
+        JsonArray parents = new JsonArray();
+        parents.add(head);
+        c.add("parents", parents);
+        GitHubApi.Response cr = GitHubApi.send("POST", api("/git/commits"), t, c);
+        if (cr.status() != 201) throw GitHubApi.error("No se pudo crear el commit", cr);
+
+        JsonObject upd = new JsonObject();
+        upd.addProperty("sha", GitHubApi.obj(cr.json()).get("sha").getAsString());
+        upd.addProperty("force", false);
+        GitHubApi.Response ur = GitHubApi.send("PATCH", api("/git/refs/heads/" + encPath(cfg.branch)), t, upd);
+        if (ur.status() == 422 || ur.status() == 409) throw new ConflictException("Otro administrador guardó a la vez.");
+        if (ur.status() != 200) throw GitHubApi.error("No se pudo guardar el commit", ur);
+        for (Map.Entry<String, byte[]> e : puts.entrySet()) cache(e.getKey(), e.getValue());
+        invalidate();
+    }
+
+    /** Olvida el commit fijado: la próxima lectura ve lo último (tras escribir aquí o desde otro almacén). */
+    public void invalidate() {
+        pinnedSha = null;
+    }
+
+    private static JsonObject entry(String path, String sha) {
+        JsonObject o = new JsonObject();
+        o.addProperty("path", path);
+        o.addProperty("mode", "100644");
+        o.addProperty("type", "blob");
+        if (sha == null) o.add("sha", JsonNull.INSTANCE);
+        else o.addProperty("sha", sha);
+        return o;
+    }
+
+    // ------------------------------------------------------------------ caché (datos cifrados tal cual)
+
+    private Path cacheFile(String path) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest((cfg.fullName() + "/" + path).getBytes(StandardCharsets.UTF_8));
+            return AppPaths.cache().resolve("vault").resolve(HexFormat.of().formatHex(d, 0, 16));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void cache(String path, byte[] data) {
+        try {
+            Path f = cacheFile(path);
+            Files.createDirectories(f.getParent());
+            Files.write(f, data);
+        } catch (IOException ignored) {
+            // la caché es opcional
+        }
+    }
+
+    private byte[] cached(String path) {
+        try {
+            Path f = cacheFile(path);
+            return Files.isRegularFile(f) ? Files.readAllBytes(f) : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static String enc(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20"); }
+
+    private static String encPath(String p) {
+        StringBuilder sb = new StringBuilder();
+        for (String part : p.split("/")) {
+            if (!sb.isEmpty()) sb.append('/');
+            sb.append(enc(part));
+        }
+        return sb.toString();
+    }
+}

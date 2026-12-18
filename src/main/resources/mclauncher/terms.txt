@@ -1,0 +1,28 @@
+Condiciones de uso
+
+Al utilizar este programa, aceptas las siguientes condiciones:
+
+1. Independencia
+Este programa es una herramienta independiente, no afiliada, respaldada ni asociada oficialmente con Mojang Studios o Microsoft.
+
+2. Licencia de Minecraft
+Debes disponer de una copia legítima de Minecraft Java Edition y contar con una licencia válida para jugar.
+
+3. Instalación propia
+Debes proporcionar tu propia instancia de Minecraft, incluyendo los archivos originales del juego y el cargador de modificaciones correspondiente.
+
+4. Uso del programa
+Esta herramienta está destinada exclusivamente a instalar, actualizar y administrar modificaciones, configuraciones y contenido preparado para el evento.
+
+5. Integridad de los archivos
+El usuario es responsable de mantener una instalación válida y compatible con los requisitos del programa.
+
+6. Contenido de terceros
+Los mods y recursos distribuidos pertenecen a sus respectivos autores y están sujetos a sus propias licencias y condiciones de uso.
+
+7. Privacidad y seguridad
+El programa funciona mediante un entorno local en el equipo del usuario. No recopila ni transmite información personal, archivos privados ni datos generales del computador a nuestros servidores. La conexión externa se utiliza exclusivamente para consultar la base de datos y descargar los archivos necesarios para la instalación y actualización del contenido.
+
+Los archivos y configuraciones del usuario permanecen almacenados localmente en su equipo.
+
+Al continuar, confirmas que has leído y aceptado estas condiciones.

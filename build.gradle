@@ -1,0 +1,95 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'mclauncher'
+version = '0.2.0'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.formdev:flatlaf:3.5.4'
+    // Lector de imágenes WebP (iconos de Modrinth)
+    implementation 'com.twelvemonkeys.imageio:imageio-webp:3.12.0'
+    // Diálogos de archivos y carpetas nativos de Windows (el explorador de la PC)
+    implementation 'net.java.dev.jna:jna:5.14.0'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+application {
+    mainClass = 'mclauncher.Main'
+}
+
+// Un solo .jar con todas las dependencias: build/libs/instance-launcher-<version>-all.jar
+tasks.register('fatJar', Jar) {
+    group = 'build'
+    description = 'Crea un jar ejecutable con todas las dependencias.'
+    archiveClassifier = 'all'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes 'Main-Class': 'mclauncher.Main'
+    }
+    from sourceSets.main.output
+    dependsOn configurations.runtimeClasspath
+    from {
+        configurations.runtimeClasspath.findAll { it.name.endsWith('.jar') }.collect { zipTree(it) }
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class', 'META-INF/versions/*/module-info.class'
+}
+
+tasks.named('build') {
+    dependsOn 'fatJar'
+}
+
+// ---------------------------------------------------------------- programa de Windows (.exe)
+// .\gradlew.bat exe  →  build\dist\Instance Launcher\Instance Launcher.exe
+// Lleva su propio Java dentro (no hace falta tener Java instalado) y el logo como icono.
+def jdkBin = "${System.getProperty('java.home')}/bin"
+def appName = 'Instance Launcher'
+
+tasks.register('icon', Exec) {
+    group = 'distribution'
+    description = 'Crea el .ico del ejecutable a partir de src/main/resources/mclauncher/logo.png.'
+    def png = file('src/main/resources/mclauncher/logo.png')
+    def ico = layout.buildDirectory.file('packaging/logo.ico').get().asFile
+    inputs.files(png, file('tools/MakeIco.java'))
+    outputs.file(ico)
+    commandLine "${jdkBin}/java", 'tools/MakeIco.java', png.absolutePath, ico.absolutePath
+}
+
+tasks.register('exeInput', Sync) {
+    from tasks.named('fatJar')
+    into layout.buildDirectory.dir('packaging/input')
+}
+
+tasks.register('exe', Exec) {
+    group = 'distribution'
+    description = 'Crea el ejecutable de Windows con su propio Java en build/dist.'
+    dependsOn 'icon', 'exeInput'
+    def dist = layout.buildDirectory.dir('dist').get().asFile
+    def jarName = tasks.named('fatJar').get().archiveFileName.get()
+    doFirst { delete new File(dist, appName) }
+    commandLine "${jdkBin}/jpackage",
+            '--type', 'app-image',
+            '--name', appName,
+            '--app-version', version.toString().replaceAll(/[^0-9.]/, ''),
+            '--description', 'Launcher de instancias de Minecraft',
+            '--vendor', appName,
+            '--input', layout.buildDirectory.dir('packaging/input').get().asFile.absolutePath,
+            '--main-jar', jarName,
+            '--main-class', 'mclauncher.Main',
+            '--icon', layout.buildDirectory.file('packaging/logo.ico').get().asFile.absolutePath,
+            // Módulos de Java que usa el launcher (jdeps) más los que se cargan sin verse en el código:
+            // cifrado para HTTPS, zip y los datos de idioma.
+            '--add-modules', 'java.base,java.desktop,java.net.http,java.sql,java.compiler,jdk.management,jdk.crypto.ec,jdk.zipfs,jdk.localedata,jdk.accessibility',
+            '--jlink-options', '--strip-debug --no-header-files --no-man-pages --compress=zip-6 --include-locales=es,en',
+            '--dest', dist.absolutePath
+}
