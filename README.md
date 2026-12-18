@@ -186,7 +186,7 @@ Hace falta Java 21 o más reciente.
 .\gradlew.bat build
 ```
 
-`build` genera `build/libs/instance-launcher-0.2.0-all.jar` (se abre con doble clic).
+`build` genera `build/libs/instance-launcher-<versión>-all.jar` (se abre con doble clic si hay Java 21).
 
 ### Ejecutable de Windows (.exe)
 
@@ -194,7 +194,22 @@ Hace falta Java 21 o más reciente.
 .\gradlew.bat exe
 ```
 
-Genera la carpeta `build\dist\Instance Launcher\` (unos 50 MB) con `Instance Launcher.exe` y el logo como icono. Lleva su propio Java dentro, así que el jugador no necesita tenerlo instalado: se reparte la carpeta entera (por ejemplo, comprimida en un .zip). El icono sale de `src/main/resources/mclauncher/logo.png`; si cambias esa imagen, el siguiente `exe` usa la nueva (la convierte a .ico con `tools/MakeIco.java`).
+Genera la carpeta `build\dist\Instance Launcher\` (unos 50 MB) con `Instance Launcher.exe` y el logo como icono. Lleva su propio Java dentro, así que el jugador no necesita tenerlo instalado. El `.exe` solo no funciona: necesita las carpetas `app` y `runtime` de al lado. Para repartirlo, usa el instalador. El icono sale de `src/main/resources/mclauncher/logo.png`; si cambias esa imagen, el siguiente `exe` usa la nueva (la convierte a .ico con `tools/MakeIco.java`).
+
+### Instalador (lo que se reparte a los jugadores)
+
+```powershell
+.\gradlew.bat installer
+```
+
+Genera `build\installer\Instalar Delta Universal Launcher.exe` (unos 37 MB): un solo archivo con el launcher y su Java dentro. Se compila con el C# que trae Windows (.NET 4.8), sin instalar nada más. El código está en `installer/Installer.cs`. La tarea vuelve a crear el `.exe`, así que hay que cerrar el launcher si se abrió desde `build\dist`.
+
+- Se instala solo para el usuario, en `%LOCALAPPDATA%\Programs\Delta Universal Launcher`, sin pedir permisos de administrador. Si la carpeta elegida ya tiene otras cosas, se instala en una subcarpeta.
+- Crea el acceso del menú Inicio (y, si se marca, el del escritorio) y aparece en **Configuración → Aplicaciones**, desde donde se desinstala (`Desinstalar.exe`). Al desinstalar pregunta si borrar también los ajustes y la caché (`%APPDATA%\.instancelauncher`).
+- Ejecutarlo otra vez sobre una instalación la actualiza. Si el launcher está abierto, ofrece cerrarlo.
+- Sin firma digital, Windows SmartScreen avisa la primera vez («Windows protegió su PC»): **Más información → Ejecutar de todas formas**. Para quitar ese aviso hace falta un certificado de firma de código.
+- Opciones: `/silent /dir=RUTA /nodesktop /nolaunch` (instalador) y `/silent /purge` (desinstalador).
+
 
 ## Estructura del código
 

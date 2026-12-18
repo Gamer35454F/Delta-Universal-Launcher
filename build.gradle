@@ -105,6 +105,53 @@ tasks.register('exe', Exec) {
             '--dest', dist.absolutePath
 }
 
+// ---------------------------------------------------------------- instalador de Windows
+// .\gradlew.bat installer  ->  build/installer/Instalar Delta Universal Launcher.exe
+// Un solo archivo con el launcher y su Java dentro. Se compila con el C# que trae Windows (.NET 4.8): no hace falta
+// instalar nada. Código en installer/Installer.cs.
+def csc = 'C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+def setupDir = layout.buildDirectory.dir('installer').get().asFile
+def setupTmp = new File(setupDir, 'tmp')
+def cscRefs = ['/reference:System.dll', '/reference:System.Core.dll', '/reference:Microsoft.CSharp.dll',
+               '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
+               '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll']
+
+tasks.register('installerZip', Zip) {
+    dependsOn 'exe'
+    from(layout.buildDirectory.dir("dist/${appName}"))
+    archiveFileName = 'app.zip'
+    destinationDirectory = setupTmp
+}
+
+tasks.register('uninstallerExe', Exec) {
+    dependsOn 'icon'
+    def ver = version.toString()
+    doFirst {
+        setupTmp.mkdirs()
+        new File(setupTmp, 'BuildInfo.cs').setText(
+                "namespace DeltaSetup { static class BuildInfo { public const string Version = \"${ver}\"; } }", 'UTF-8')
+    }
+    commandLine csc, '/nologo', '/target:winexe', '/optimize+', '/define:UNINSTALLER',
+            "/out:${new File(setupTmp, 'uninstall.exe')}",
+            "/win32icon:${layout.buildDirectory.file('packaging/logo.ico').get().asFile}",
+            "/win32manifest:${file('installer/app.manifest')}",
+            *cscRefs, file('installer/Installer.cs').absolutePath, new File(setupTmp, 'BuildInfo.cs').absolutePath
+}
+
+tasks.register('installer', Exec) {
+    group = 'distribution'
+    description = 'Crea el instalador de Windows (un solo .exe) en build/installer.'
+    dependsOn 'installerZip', 'uninstallerExe'
+    commandLine csc, '/nologo', '/target:winexe', '/optimize+',
+            "/out:${new File(setupDir, 'Instalar Delta Universal Launcher.exe')}",
+            "/win32icon:${layout.buildDirectory.file('packaging/logo.ico').get().asFile}",
+            "/win32manifest:${file('installer/app.manifest')}",
+            "/resource:${new File(setupTmp, 'app.zip')},app.zip",
+            "/resource:${new File(setupTmp, 'uninstall.exe')},uninstall.exe",
+            "/resource:${file('src/main/resources/mclauncher/logo.png')},logo.png",
+            *cscRefs, file('installer/Installer.cs').absolutePath, new File(setupTmp, 'BuildInfo.cs').absolutePath
+}
+
 // ---------------------------------------------------------------- actualizaciones del launcher
 // 1. Sube launcherBuild en gradle.properties.  2. .\gradlew.bat publishUpdate -Pnotes="Qué cambia"
 // 3. Sube a GitHub la carpeta updates/ (git add updates; commit; push). Los launchers la descargan solos.
