@@ -49,7 +49,8 @@ public final class VaultRepository implements InstanceRepository {
         List<Instance> list = new ArrayList<>();
         if (m == null) return list;
         // Copias: quien las use no puede cambiar lo cargado.
-        for (Instance i : m.instances) list.add(Json.GSON.fromJson(Json.GSON.toJson(i), Instance.class));
+        boolean admin = ctx.adminActive();
+        for (Instance i : m.instances) if (!i.hidden || admin) list.add(Json.GSON.fromJson(Json.GSON.toJson(i), Instance.class));
         list.sort(Comparator.comparing(i -> i.name == null ? "" : i.name.toLowerCase()));
         return list;
     }
@@ -80,11 +81,15 @@ public final class VaultRepository implements InstanceRepository {
         inst.updatedAt = System.currentTimeMillis();
         Instance stored = Json.GSON.fromJson(Json.GSON.toJson(inst), Instance.class);
         ctx.manifest = ctx.vault.edit(u, m -> {
+            // Oculta o publicada solo se cambia con setHidden: quien edita puede tener una copia de antes.
+            for (Instance i : m.instances) if (stored.id.equals(i.id)) stored.hidden = i.hidden;
             m.instances.removeIf(i -> stored.id.equals(i.id));
             m.instances.add(stored);
         }, blobs, "Actualizar contenido", saved == null ? null : id -> {
             for (PackFile f : byBlob.getOrDefault(id, List.of())) saved.accept(f);
         });
+        hiddenLoaded = true;
+        inst.hidden = stored.hidden;
         // Ya está en GitHub: lo pendiente pasa a ser lo guardado.
         for (PackFile f : inst.files) f.pendingSource = null;
         inst.pendingIcon = null;
@@ -96,6 +101,49 @@ public final class VaultRepository implements InstanceRepository {
     @Override public void delete(String id) throws IOException {
         Vault.Unlocked u = admin();
         ctx.manifest = ctx.vault.edit(u, m -> m.instances.removeIf(i -> id.equals(i.id)), Map.of(), "Actualizar contenido");
+        hiddenLoaded = true;
+    }
+
+    /** Oculta una instancia a los jugadores o la publica (solo administradores). No vuelve a subir ni descargar nada. */
+    public void setHidden(String id, boolean hidden) throws IOException {
+        Vault.Unlocked u = admin();
+        ctx.manifest = ctx.vault.edit(u, m -> {
+            for (Instance i : m.instances) {
+                if (!id.equals(i.id)) continue;
+                i.hidden = hidden;
+                i.updatedAt = System.currentTimeMillis();
+            }
+        }, Map.of(), "Actualizar contenido");
+        hiddenLoaded = true;
+    }
+
+    /** true si lo cargado incluye las instancias ocultas (se leyeron con la sesión de administrador). */
+    private volatile boolean hiddenLoaded;
+
+    /** Al cerrar la sesión de administrador: fuera de la memoria y del disco todo lo de las instancias ocultas. */
+    public void forgetHidden() {
+        hiddenLoaded = false;
+        Vault.Manifest m = ctx.manifest;
+        if (ctx.vault != null) ctx.vault.forgetHidden();
+        if (m == null) return;
+        Vault.Manifest open = new Vault.Manifest();
+        open.publishedAt = m.publishedAt;
+        open.publishedBy = m.publishedBy;
+        java.util.Set<String> keep = new java.util.HashSet<>(), gone = new java.util.HashSet<>();
+        for (Instance i : m.instances) {
+            if (!i.hidden) open.instances.add(i);
+            for (String id : new String[]{i.icon, i.banner}) if (id != null) (i.hidden ? gone : keep).add(id);
+        }
+        ctx.manifest = open;
+        gone.removeAll(keep);
+        for (String id : gone) {
+            Path p = images.remove(id);
+            try {
+                if (p != null) Files.deleteIfExists(p);
+            } catch (IOException ignored) {
+                // se borra al abrir el launcher
+            }
+        }
     }
 
     private Vault.Unlocked admin() {
@@ -143,6 +191,8 @@ public final class VaultRepository implements InstanceRepository {
         return id == null ? null : images.get(id);
     }
 
+    @Override public boolean sharesFiles() { return true; }
+
     @Override public boolean isEditable() { return ctx.adminActive(); }
 
     /**
@@ -154,7 +204,9 @@ public final class VaultRepository implements InstanceRepository {
         if (u == null || ctx.vault == null) return false;
         // Sin commits nuevos no se descarga nada (se mira cada pocos segundos).
         String head = ctx.vault.head();
-        if (head != null && head.equals(lastHead) && ctx.manifest != null) return loadImages(u, ctx.manifest);
+        AdminSession s = ctx.admin;
+        Vault.Unlocked adm = s != null && s.active() ? s.unlockedIfActive() : null;
+        if (head != null && head.equals(lastHead) && ctx.manifest != null && (adm == null || hiddenLoaded)) return loadImages(u, ctx.manifest);
         Vault.Manifest m;
         try {
             m = ctx.vault.manifest(u);
@@ -166,13 +218,23 @@ public final class VaultRepository implements InstanceRepository {
             ctx.unlocked = u = fresh;
             m = ctx.vault.manifest(u);
         }
+        boolean withHidden = false;
+        if (adm != null) {
+            m = ctx.vault.withHidden(adm, m);
+            withHidden = true;
+        }
         lastHead = head;
         loadImages(u, m);
         Vault.Manifest old = ctx.manifest;
+        boolean hadHidden = hiddenLoaded;
         // Nunca se vuelve atrás: una lectura de un commit anterior no tapa lo que ya se tiene.
         if (old != null && m.publishedAt < old.publishedAt) return false;
+        // Si la sesión se cerró mientras tanto, lo oculto no se queda.
+        boolean stillAdmin = ctx.adminActive();
         ctx.manifest = m;
-        return old == null || old.publishedAt != m.publishedAt;
+        hiddenLoaded = withHidden && stillAdmin;
+        if (withHidden && !stillAdmin) forgetHidden();
+        return old == null || old.publishedAt != m.publishedAt || hiddenLoaded != hadHidden;
     }
 
     /** Cuándo se volvió a probar una imagen que no se pudo cargar. */

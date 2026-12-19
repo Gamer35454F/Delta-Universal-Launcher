@@ -1,9 +1,9 @@
 {
-  "build": 7,
-  "version": "0.3.6",
-  "file": "launcher-7.jar",
-  "sha256": "59fdbfcb4021f8b54a51bcde2bc1155ddbb9e6253d315821c82a7dfa69a71e93",
-  "size": 4257032,
-  "date": "2026-12-18",
-  "notes": "Mensajes de error y registro más claros, sin direcciones del servidor."
+  "build": 8,
+  "version": "0.3.7",
+  "file": "launcher-8.jar",
+  "sha256": "fa31eec7156e7ad95a1b37ac63fd390de943dfd687fdaddd17cdcae15f9d2c93",
+  "size": 4265874,
+  "date": "2026-12-19",
+  "notes": "Arreglos al copiar archivos entre instancias, con barra de progreso. Vuelven las portadas de los mods."
 }

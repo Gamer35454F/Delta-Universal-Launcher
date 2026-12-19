@@ -139,13 +139,7 @@ public final class GitHubStore implements VaultStore {
         if (t != null && (r.status() == 404 || r.status() == 401 || r.status() == 403)) {
             GitHubApi.Response a = GitHubApi.send("GET", api("/contents/" + encPath(repoFile) + "?ref=" + enc(cfg.branch)), t, null);
             if (a.status() == 200) {
-                JsonObject o = GitHubApi.obj(a.json());
-                if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
-                    return Base64.getMimeDecoder().decode(o.get("content").getAsString());
-                }
-                GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + o.get("sha").getAsString()), t, null);
-                if (b.status() == 200) return Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
-                throw GitHubApi.error("No se pudo leer " + repoFile, b);
+                return apiContent(GitHubApi.obj(a.json()), repoFile, t);
             }
             if (a.status() == 404) return null;
             r = GitHubApi.get(url); // token que ya no vale: repositorio público
@@ -162,22 +156,41 @@ public final class GitHubStore implements VaultStore {
     private byte[] apiRead(String path, String t) throws IOException {
         GitHubApi.Response r = GitHubApi.send("GET", api("/contents/" + encPath(repoPath(path)) + "?ref=" + enc(cfg.branch)), t, null);
         if (r.status() == 200) {
-            JsonObject o = GitHubApi.obj(r.json());
-            byte[] data;
-            if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
-                data = Base64.getMimeDecoder().decode(o.get("content").getAsString());
-            } else {
-                // Más de 1 MB: se pide por su blob.
-                GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + o.get("sha").getAsString()), t, null);
-                if (b.status() != 200) throw GitHubApi.error("No se pudo leer " + path, b);
-                data = Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
-            }
+            byte[] data = apiContent(GitHubApi.obj(r.json()), path, t);
             cache(path, data);
             SOURCE.set("api");
             return data;
         }
         if (r.status() == 404) return null;
         return NOT_THERE;
+    }
+
+    /**
+     * El contenido exacto de una respuesta de la API de contenidos. Esa API toma por texto los archivos cifrados
+     * pequeños que por azar no llevan ningún byte nulo, y los devuelve recodificados (más largos, imposibles de
+     * descifrar). Por eso se compara con su huella de git y, si no coincide (o pesa más de 1 MB y no viene), se pide
+     * por su blob, que siempre llega tal cual.
+     */
+    private byte[] apiContent(JsonObject o, String path, String t) throws IOException {
+        String sha = o.get("sha").getAsString();
+        if (o.has("content") && !o.get("content").getAsString().isEmpty()) {
+            byte[] data = Base64.getMimeDecoder().decode(o.get("content").getAsString());
+            if (sha.equalsIgnoreCase(gitHash(data, sha.length()))) return data;
+        }
+        GitHubApi.Response b = GitHubApi.send("GET", api("/git/blobs/" + sha), t, null);
+        if (b.status() != 200) throw GitHubApi.error("No se pudo leer " + path, b);
+        return Base64.getMimeDecoder().decode(GitHubApi.obj(b.json()).get("content").getAsString());
+    }
+
+    /** La huella que git da a un archivo (SHA-1, o SHA-256 en repositorios de 64 caracteres). */
+    private static String gitHash(byte[] data, int length) {
+        try {
+            MessageDigest d = MessageDigest.getInstance(length == 64 ? "SHA-256" : "SHA-1");
+            d.update(("blob " + data.length + "\0").getBytes(StandardCharsets.US_ASCII));
+            return HexFormat.of().formatHex(d.digest(data));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private volatile String pinnedSha;
@@ -283,6 +296,11 @@ public final class GitHubStore implements VaultStore {
 
     @Override public void commit(Map<String, byte[]> puts, Collection<String> deletes, String message,
                                  java.util.function.Consumer<String> uploaded) throws IOException {
+        commit(puts, Map.of(), deletes, message, uploaded);
+    }
+
+    @Override public void commit(Map<String, byte[]> puts, Map<String, String> moves, Collection<String> deletes, String message,
+                                 java.util.function.Consumer<String> uploaded) throws IOException {
         String t = token.get();
         if (t == null) throw new IOException("Hace falta iniciar sesión como administrador.");
         GitHubApi.Response ref = GitHubApi.send("GET", api("/git/ref/heads/" + encPath(cfg.branch)), t, null);
@@ -307,7 +325,26 @@ public final class GitHubStore implements VaultStore {
             tree.add(entry(repoPath(e.getKey()), GitHubApi.obj(b.json()).get("sha").getAsString()));
             if (uploaded != null) uploaded.accept(e.getKey());
         }
-        for (String d : deletes) tree.add(entry(repoPath(d), null));
+        java.util.Set<String> gone = new java.util.LinkedHashSet<>(deletes);
+        if (!moves.isEmpty()) {
+            // Cambiar de sitio es apuntar la ruta nueva al mismo contenido: no se sube nada.
+            GitHubApi.Response tr0 = GitHubApi.send("GET", api("/git/trees/" + baseTree + "?recursive=1"), t, null);
+            if (tr0.status() != 200) throw GitHubApi.error("No se pudo listar el contenido", tr0);
+            Map<String, String> shas = new java.util.HashMap<>();
+            for (JsonElement e : GitHubApi.obj(tr0.json()).getAsJsonArray("tree")) {
+                JsonObject o = e.getAsJsonObject();
+                if ("blob".equals(o.get("type").getAsString())) shas.put(o.get("path").getAsString(), o.get("sha").getAsString());
+            }
+            for (Map.Entry<String, String> m : moves.entrySet()) {
+                String sha = shas.get(repoPath(m.getKey()));
+                if (sha == null) throw new ConflictException("Otro administrador guardó a la vez.");
+                tree.add(entry(repoPath(m.getValue()), sha));
+                gone.add(m.getKey());
+            }
+            gone.removeAll(moves.values());
+        }
+        gone.removeAll(puts.keySet());
+        for (String d : gone) tree.add(entry(repoPath(d), null));
 
         JsonObject treeReq = new JsonObject();
         treeReq.addProperty("base_tree", baseTree);
@@ -331,6 +368,10 @@ public final class GitHubStore implements VaultStore {
         if (ur.status() == 422 || ur.status() == 409) throw new ConflictException("Otro administrador guardó a la vez.");
         if (ur.status() != 200) throw GitHubApi.error("No se pudo guardar el commit", ur);
         for (Map.Entry<String, byte[]> e : puts.entrySet()) cache(e.getKey(), e.getValue());
+        for (Map.Entry<String, String> m : moves.entrySet()) {
+            byte[] c0 = cached(m.getKey());
+            if (c0 != null) cache(m.getValue(), c0);
+        }
         invalidate();
     }
 

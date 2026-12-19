@@ -112,6 +112,9 @@ public final class AdminSession {
     /** Token para escribir en GitHub, solo si la sesión sigue activa. */
     public String tokenIfActive() { return active() ? token : null; }
 
+    /** La cuenta abierta, sin aplazar la caducidad (para las lecturas automáticas); null si la sesión se cerró. */
+    public Vault.Unlocked unlockedIfActive() { return active() ? unlocked : null; }
+
     /** Cuenta abierta de la sesión (para operar), si sigue activa. */
     public Vault.Unlocked require() {
         Vault.Unlocked u = unlocked;

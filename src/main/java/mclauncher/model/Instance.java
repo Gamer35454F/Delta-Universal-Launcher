@@ -26,6 +26,8 @@ public class Instance {
     /** Archivo del icono dentro de la carpeta icons/ (null = icono generado). */
     public String icon;
     public long updatedAt;
+    /** Solo la ven los administradores, hasta que la publiquen (ver Vault.HIDDEN). */
+    public boolean hidden;
 
     /** Imagen de fondo de la página de la instancia dentro de icons/ (null = fondo generado con el icono). */
     public String banner;

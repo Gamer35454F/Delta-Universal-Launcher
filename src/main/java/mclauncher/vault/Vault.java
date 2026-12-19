@@ -35,6 +35,8 @@ import java.util.function.Consumer;
  *   admin.enc       token de escritura de GitHub, cifrado con la clave de administración
  *   manifest.enc    instancias (nombres, mods, versiones...), cifrado con la clave del contenido
  *   files/&lt;id&gt;.bin  archivos propios (configs, packs, iconos), cifrados y con nombres que no dicen nada
+ *   hidden.enc      instancias ocultas (las que aún no se han publicado), cifrado con la clave de administración
+ *   hidden/         archivos que solo usan las instancias ocultas
  * </pre>
  * Claves: K (contenido) la tienen todas las cuentas; A (administración) solo las de administrador, y abre el token
  * con el que el launcher escribe en GitHub. Cada cuenta tiene un par RSA: la privada va cifrada con su contraseña y
@@ -46,6 +48,13 @@ public final class Vault {
     public static final String ADMIN = "admin.enc";
     public static final String MANIFEST = "manifest.enc";
     public static final String FILES = "files/";
+    /**
+     * Instancias que solo ven los administradores. Van en su propio archivo, con la clave de administración: el
+     * launcher de un jugador no las recibe (no es que las esconda). Sus archivos van aparte de {@link #FILES} para
+     * que un launcher antiguo, que no sabe que existen, no los borre por «sobrantes» al guardar.
+     */
+    public static final String HIDDEN = "hidden.enc";
+    public static final String HIDDEN_FILES = "hidden/";
     public static final int MIN_PASSWORD = 10;
 
     public enum Role {
@@ -361,13 +370,15 @@ public final class Vault {
     }
 
     private Unlocked rotate(Unlocked u, boolean newAdminKey, String token, ProgressListener l) throws IOException, GeneralSecurityException {
-        Manifest m = manifest(u);
+        Manifest m = withHidden(u, manifest(u));
         byte[] k2 = VaultCrypto.random(32);
         int v2 = accounts.keyVersion + 1;
         byte[] a2 = newAdminKey ? VaultCrypto.random(32) : u.adminKey();
         int av2 = newAdminKey ? accounts.adminVersion + 1 : accounts.adminVersion;
         Map<String, byte[]> puts = new LinkedHashMap<>();
         Set<String> deletes = new HashSet<>(store.list(FILES));
+        deletes.addAll(store.list(HIDDEN_FILES));
+        Set<String> open = new HashSet<>(referencedBlobs(m, false));
         Map<String, String> renamed = new HashMap<>();
         List<String> ids = referencedBlobs(m);
         int i = 0;
@@ -376,7 +387,7 @@ public final class Vault {
             byte[] plain = blob(u, id);
             String id2 = blobId(k2, plain);
             renamed.put(id, id2);
-            storeBlob(puts, id2, VaultCrypto.encrypt(k2, plain, "blob:" + id2));
+            storeBlob(puts, open.contains(id) ? FILES : HIDDEN_FILES, id2, VaultCrypto.encrypt(k2, plain, "blob:" + id2));
         }
         for (Instance inst : m.instances) {
             for (PackFile f : inst.files) if (f.source == PackFile.Source.LOCAL && f.localFile != null) f.localFile = renamed.get(f.localFile);
@@ -395,11 +406,14 @@ public final class Vault {
         accounts.launcherKey = wrapForLauncher(accounts, k2, v2);
         m.publishedAt = System.currentTimeMillis();
         m.publishedBy = u.username();
-        puts.put(MANIFEST, encryptManifest(k2, v2, m));
+        puts.put(MANIFEST, encryptManifest(k2, v2, part(m, false)));
+        if (hasHidden(m)) puts.put(HIDDEN, encryptHidden(a2, av2, part(m, true)));
+        else if (store.read(HIDDEN) != null) deletes.add(HIDDEN);
         puts.put(ACCOUNTS, accountsJson(accounts));
         puts.put(ADMIN, encryptAdmin(a2, av2, new AdminSecrets(token, u.username(), System.currentTimeMillis())));
         deletes.removeAll(puts.keySet());
         store.commit(puts, deletes, "Quitar cuenta y cambiar claves");
+        rememberHidden(m);
         return new Unlocked(k2, v2, u.username(), u.role(), a2, av2);
     }
 
@@ -422,6 +436,57 @@ public final class Vault {
         }
     }
 
+    /**
+     * Añade a lo publicado las instancias ocultas (solo con una cuenta de administrador). Cada instancia lleva en
+     * {@code hidden} de qué lado está.
+     */
+    public Manifest withHidden(Unlocked u, Manifest published) throws IOException {
+        requireAdmin(u);
+        for (Instance i : published.instances) i.hidden = false;
+        byte[] raw = store.read(HIDDEN);
+        if (raw != null) {
+            try {
+                byte[] plain = decrypt(u.adminKey(), raw, "hidden:v" + u.adminVersion(), HIDDEN, () -> store.readFresh(HIDDEN));
+                Manifest h = Json.GSON.fromJson(new String(plain, StandardCharsets.UTF_8), Manifest.class);
+                for (Instance i : h.instances == null ? List.<Instance>of() : h.instances) {
+                    if (i.files == null) i.files = new ArrayList<>();
+                    if (i.cleanFolders == null) i.cleanFolders = new ArrayList<>();
+                    // Si estuviera en los dos sitios, vale la publicada.
+                    if (published.instances.stream().anyMatch(p -> i.id.equals(p.id))) continue;
+                    i.hidden = true;
+                    published.instances.add(i);
+                }
+            } catch (GeneralSecurityException e) {
+                throw new KeyChangedException();
+            }
+        }
+        rememberHidden(published);
+        return published;
+    }
+
+    /** Archivos que ahora mismo solo usan instancias ocultas: se buscan en {@link #HIDDEN_FILES}. Vacío para un jugador. */
+    private volatile Set<String> hiddenIds = Set.of();
+
+    private void rememberHidden(Manifest m) {
+        Set<String> ids = new HashSet<>(referencedBlobs(m, true));
+        ids.removeAll(referencedBlobs(m, false));
+        hiddenIds = ids;
+    }
+
+    /** Al cerrar la sesión de administrador: se olvida lo de las instancias ocultas. */
+    public void forgetHidden() { hiddenIds = Set.of(); }
+
+    private static boolean hasHidden(Manifest m) { return m.instances.stream().anyMatch(i -> i.hidden); }
+
+    /** La parte publicada o la oculta de una lista completa. */
+    private static Manifest part(Manifest all, boolean hidden) {
+        Manifest m = new Manifest();
+        m.publishedAt = all.publishedAt;
+        m.publishedBy = all.publishedBy;
+        for (Instance i : all.instances) if (i.hidden == hidden) m.instances.add(i);
+        return m;
+    }
+
     /** Tamaño máximo de un archivo propio (sin cifrar). */
     public static final long MAX_FILE = 95L * 1024 * 1024;
     /**
@@ -433,17 +498,17 @@ public final class Vault {
     private static final byte[] PARTS_MAGIC = "DULPARTS1\n".getBytes(StandardCharsets.US_ASCII);
 
     /** Pone en {@code puts} un archivo ya cifrado: entero, o en trozos con una cabecera que dice cuántos son. */
-    static void storeBlob(Map<String, byte[]> puts, String id, byte[] enc) {
+    static void storeBlob(Map<String, byte[]> puts, String dir, String id, byte[] enc) {
         if (enc.length <= PART) {
-            puts.put(FILES + id + ".bin", enc);
+            puts.put(dir + id + ".bin", enc);
             return;
         }
         int n = (enc.length + PART - 1) / PART;
         for (int i = 0; i < n; i++) {
-            puts.put(FILES + id + ".p" + i, Arrays.copyOfRange(enc, i * PART, Math.min(enc.length, (i + 1) * PART)));
+            puts.put(dir + id + ".p" + i, Arrays.copyOfRange(enc, i * PART, Math.min(enc.length, (i + 1) * PART)));
         }
         // La cabecera al final: se sube después de los trozos (el progreso cuenta el archivo al subir la cabecera).
-        puts.put(FILES + id + ".bin", (new String(PARTS_MAGIC, StandardCharsets.US_ASCII) + n + "\n" + enc.length + "\n")
+        puts.put(dir + id + ".bin", (new String(PARTS_MAGIC, StandardCharsets.US_ASCII) + n + "\n" + enc.length + "\n")
                 .getBytes(StandardCharsets.US_ASCII));
     }
 
@@ -451,7 +516,14 @@ public final class Vault {
     private byte[] readBlob(String id) throws IOException { return readBlob(id, false); }
 
     private byte[] readBlob(String id, boolean fresh) throws IOException {
-        byte[] raw = fresh ? store.readFresh(FILES + id + ".bin") : store.read(FILES + id + ".bin");
+        Set<String> hidden = hiddenIds;
+        String dir = hidden.contains(id) ? HIDDEN_FILES : FILES;
+        byte[] raw = fresh ? store.readFresh(dir + id + ".bin") : store.read(dir + id + ".bin");
+        if (raw == null && !hidden.isEmpty()) {
+            // Se acaba de ocultar o de publicar: puede estar ya en el otro sitio.
+            dir = dir.equals(FILES) ? HIDDEN_FILES : FILES;
+            raw = fresh ? store.readFresh(dir + id + ".bin") : store.read(dir + id + ".bin");
+        }
         if (raw == null) throw new IOException("Falta un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
         if (raw.length > 64 || raw.length < PARTS_MAGIC.length
                 || !Arrays.equals(Arrays.copyOf(raw, PARTS_MAGIC.length), PARTS_MAGIC)) return raw;
@@ -467,7 +539,7 @@ public final class Vault {
         if (n < 1 || n > 64 || total < 0 || total > (long) n * PART) throw new IOException("Archivo del contenido dañado.");
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream((int) total);
         for (int i = 0; i < n; i++) {
-            byte[] part = fresh ? store.readFresh(FILES + id + ".p" + i) : store.read(FILES + id + ".p" + i);
+            byte[] part = fresh ? store.readFresh(dir + id + ".p" + i) : store.read(dir + id + ".p" + i);
             if (part == null) throw new IOException("Falta un trozo de un archivo del contenido. Puede que se esté actualizando: prueba en un momento.");
             out.write(part);
         }
@@ -475,9 +547,9 @@ public final class Vault {
         return out.toByteArray(); // AES-GCM comprueba después que no se cambió nada
     }
 
-    /** Id del archivo al que pertenece una ruta de {@code files/} (sirve para la cabecera y para sus trozos). */
+    /** Id del archivo al que pertenece una ruta de {@code files/} o {@code hidden/} (la cabecera o uno de sus trozos). */
     private static String blobOf(String path) {
-        String name = path.startsWith(FILES) ? path.substring(FILES.length()) : path;
+        String name = path.substring(path.lastIndexOf('/') + 1);
         int dot = name.indexOf('.');
         return dot < 0 ? name : name.substring(0, dot);
     }
@@ -510,40 +582,69 @@ public final class Vault {
         return edit(u, change, blobs, message, null);
     }
 
-    /** @param uploaded se llama con el id de cada archivo ya subido (para mostrar el progreso) */
+    /**
+     * {@code change} recibe todas las instancias, también las ocultas, y devuelve todas.
+     * @param uploaded se llama con el id de cada archivo ya subido (para mostrar el progreso)
+     */
     public Manifest edit(Unlocked u, Consumer<Manifest> change, Map<String, byte[]> blobs, String message,
                          Consumer<String> uploaded) throws IOException {
         requireAdmin(u);
         for (int attempt = 1; ; attempt++) {
             reload();
             checkKey(u);
-            Manifest m = manifest(u);
+            Manifest m = withHidden(u, manifest(u));
+            Set<String> before = new HashSet<>(referencedBlobs(m));
+            boolean hadHidden = hasHidden(m);
             change.accept(m);
             m.publishedAt = System.currentTimeMillis();
             m.publishedBy = u.username();
             try {
-                Set<String> existing = new HashSet<>(store.list(FILES));
+                Set<String> existing = new HashSet<>(store.list(""));
+                // Nunca se guarda sin las ocultas por no haberlas podido leer: se borrarían.
+                if (!hadHidden && existing.contains(HIDDEN) && store.readFresh(HIDDEN) == null) {
+                    throw new IOException("No se pudieron leer las instancias ocultas. Vuelve a intentarlo.");
+                }
+                boolean hiddenFile = existing.contains(HIDDEN);
+                existing.removeIf(p -> !p.startsWith(FILES) && !p.startsWith(HIDDEN_FILES));
                 Set<String> used = new HashSet<>(referencedBlobs(m)); // ids
+                Set<String> open = new HashSet<>(referencedBlobs(m, false)); // los que tienen que poder leer los jugadores
                 Map<String, byte[]> puts = new LinkedHashMap<>();
                 for (Map.Entry<String, byte[]> e : blobs.entrySet()) {
                     String id = e.getKey();
-                    if (!used.contains(id) || existing.contains(FILES + id + ".bin")) continue;
+                    if (!used.contains(id) || existing.contains(FILES + id + ".bin") || existing.contains(HIDDEN_FILES + id + ".bin")) continue;
                     if (e.getValue().length > MAX_FILE) {
                         throw new IOException("El archivo pesa " + (e.getValue().length / (1024 * 1024)) + " MB: el máximo es "
                                 + (MAX_FILE / (1024 * 1024)) + " MB.");
                     }
-                    storeBlob(puts, id, VaultCrypto.encrypt(u.key(), e.getValue(), "blob:" + id));
+                    storeBlob(puts, open.contains(id) ? FILES : HIDDEN_FILES, id, VaultCrypto.encrypt(u.key(), e.getValue(), "blob:" + id));
                 }
                 for (String id : used) {
-                    if (!existing.contains(FILES + id + ".bin") && !puts.containsKey(FILES + id + ".bin")) throw new IOException("Falta el contenido de un archivo al guardar.");
+                    String dir = open.contains(id) ? FILES : HIDDEN_FILES;
+                    if (existing.contains(FILES + id + ".bin") || existing.contains(HIDDEN_FILES + id + ".bin") || puts.containsKey(dir + id + ".bin")) continue;
+                    // Uno que ya faltaba en una oculta (lo borró un launcher antiguo) no impide guardar lo demás.
+                    if (!open.contains(id) && before.contains(id)) continue;
+                    throw new IOException("Falta el contenido de un archivo al guardar.");
                 }
-                puts.put(MANIFEST, encryptManifest(u.key(), u.keyVersion(), m));
+                puts.put(MANIFEST, encryptManifest(u.key(), u.keyVersion(), part(m, false)));
                 List<String> deletes = new ArrayList<>();
-                // Se borra todo lo de un archivo que ya no usa nadie, también sus trozos (files/<id>.bin y .pN).
-                for (String e : existing) if (!used.contains(blobOf(e))) deletes.add(e);
-                store.commit(puts, deletes, message, uploaded == null ? null : p -> {
-                    if (p.startsWith(FILES) && p.endsWith(".bin")) uploaded.accept(p.substring(FILES.length(), p.length() - 4));
+                if (hasHidden(m)) puts.put(HIDDEN, encryptHidden(u.adminKey(), u.adminVersion(), part(m, true)));
+                else if (hiddenFile) deletes.add(HIDDEN);
+                Map<String, String> moves = new LinkedHashMap<>();
+                for (String e : existing) {
+                    String id = blobOf(e), dir = e.startsWith(FILES) ? FILES : HIDDEN_FILES, other = dir.equals(FILES) ? HIDDEN_FILES : FILES;
+                    if (!used.contains(id)) {
+                        // Se borra todo lo de un archivo que ya no usa nadie, también sus trozos (<id>.bin y .pN).
+                        deletes.add(e);
+                    } else if (!dir.equals(open.contains(id) ? FILES : HIDDEN_FILES)) {
+                        // Al ocultar o publicar cambia de sitio, sin volver a subirse (o sobra, si ya está en el suyo).
+                        if (existing.contains(other + id + ".bin")) deletes.add(e);
+                        else moves.put(e, other + e.substring(dir.length()));
+                    }
+                }
+                store.commit(puts, moves, deletes, message, uploaded == null ? null : p -> {
+                    if ((p.startsWith(FILES) || p.startsWith(HIDDEN_FILES)) && p.endsWith(".bin")) uploaded.accept(blobOf(p));
                 });
+                rememberHidden(m);
                 return m;
             } catch (VaultStore.ConflictException e) {
                 if (attempt >= 4) throw new IOException("Otro administrador está guardando a la vez. Vuelve a intentarlo.", e);
@@ -578,6 +679,7 @@ public final class Vault {
         l.status("Subiendo...");
         return edit(u, m -> {
             for (Instance c : copies) {
+                c.hidden = m.instances.stream().anyMatch(i -> i.id.equals(c.id) && i.hidden);
                 m.instances.removeIf(i -> i.id.equals(c.id));
                 m.instances.add(c);
             }
@@ -643,8 +745,15 @@ public final class Vault {
     }
 
     private static List<String> referencedBlobs(Manifest m) {
+        Set<String> ids = new LinkedHashSet<>(referencedBlobs(m, false));
+        ids.addAll(referencedBlobs(m, true));
+        return new ArrayList<>(ids);
+    }
+
+    private static List<String> referencedBlobs(Manifest m, boolean hidden) {
         Set<String> ids = new LinkedHashSet<>();
         for (Instance inst : m.instances) {
+            if (inst.hidden != hidden) continue;
             for (PackFile f : inst.files) if (f.source == PackFile.Source.LOCAL && f.localFile != null) ids.add(f.localFile);
             if (inst.icon != null) ids.add(inst.icon);
             if (inst.banner != null) ids.add(inst.banner);
@@ -656,6 +765,10 @@ public final class Vault {
 
     private static byte[] encryptManifest(byte[] k, int version, Manifest m) throws GeneralSecurityException {
         return VaultCrypto.encrypt(k, Json.GSON.toJson(m).getBytes(StandardCharsets.UTF_8), "manifest:v" + version);
+    }
+
+    private static byte[] encryptHidden(byte[] a, int version, Manifest m) throws GeneralSecurityException {
+        return VaultCrypto.encrypt(a, Json.GSON.toJson(m).getBytes(StandardCharsets.UTF_8), "hidden:v" + version);
     }
 
     private static byte[] encryptAdmin(byte[] a, int version, AdminSecrets s) throws GeneralSecurityException {

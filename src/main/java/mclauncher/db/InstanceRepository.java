@@ -31,6 +31,12 @@ public interface InstanceRepository {
     /** Archivo local de un PackFile de origen LOCAL. */
     Path localFile(Instance instance, PackFile file);
 
+    /**
+     * true si el contenido de un archivo sirve tal cual para cualquier instancia (se guarda una sola vez, por su
+     * huella): copiarlo a otra instancia no necesita descargarlo ni volver a subirlo.
+     */
+    default boolean sharesFiles() { return false; }
+
     /** Imagen del icono de la instancia, o null si usa el generado. */
     Path iconFile(Instance instance);
 

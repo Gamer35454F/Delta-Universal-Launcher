@@ -23,6 +23,24 @@ public interface VaultStore {
         if (uploaded != null) for (String p : puts.keySet()) uploaded.accept(p);
     }
 
+    /**
+     * Igual, cambiando además archivos de sitio ({@code moves}: ruta de ahora → ruta nueva) en el mismo guardado, sin
+     * volver a subirlos si el almacén lo permite.
+     */
+    default void commit(Map<String, byte[]> puts, Map<String, String> moves, Collection<String> deletes, String message,
+                        java.util.function.Consumer<String> uploaded) throws IOException {
+        Map<String, byte[]> all = new java.util.LinkedHashMap<>(puts);
+        java.util.Set<String> gone = new java.util.LinkedHashSet<>(deletes);
+        for (Map.Entry<String, String> e : moves.entrySet()) {
+            byte[] data = read(e.getKey());
+            if (data == null) throw new IOException("Falta un archivo del contenido.");
+            all.put(e.getValue(), data);
+            gone.add(e.getKey());
+        }
+        gone.removeAll(all.keySet());
+        commit(all, gone, message, uploaded);
+    }
+
     /** Lee otra vez desde el origen, sin copias guardadas (cuando lo leído no se pudo descifrar). null si no existe. */
     default byte[] readFresh(String path) throws IOException { return read(path); }
 

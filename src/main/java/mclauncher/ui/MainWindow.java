@@ -112,6 +112,8 @@ public class MainWindow extends JFrame {
     private final JLabel contentLabel = new JLabel();
     private final JButton editBtn = Theme.outline("Editar archivos");
     private final JButton instSettingsBtn = Theme.outline("Ajustes");
+    /** Ocultar la instancia a los jugadores o publicarla (solo con la sesión de administrador). */
+    private final JButton hideBtn = Theme.outline("Ocultar");
 
     private InstanceFilesPage filesPage;
     /** Administradores: solo con sesión iniciada se pueden crear, editar y borrar instancias. */
@@ -302,7 +304,7 @@ public class MainWindow extends JFrame {
     private void rebuildSidebar() {
         sidebarList.removeAll();
         for (Instance inst : instances) {
-            SideButton b = new SideButton(null, icons.get(inst, 44), inst.name, () -> showInstance(inst));
+            SideButton b = new SideButton(null, icons.get(inst, 44), inst.hidden ? inst.name + " (oculta para los jugadores)" : inst.name, () -> showInstance(inst));
             b.instanceId = inst.id;
             b.setComponentPopupMenu(instanceMenu(inst, false));
             sidebarList.add(b);
@@ -502,6 +504,17 @@ public class MainWindow extends JFrame {
             g.setColor(MUTED);
             g.setFont(UIManager.getFont("Label.font").deriveFont(12f));
             centered(g, inst.mcVersion + " · " + inst.loader.display(), 174, getWidth());
+            if (inst.hidden) {
+                // Solo la ven los administradores.
+                g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 10.5f));
+                var fm = g.getFontMetrics();
+                int w = fm.stringWidth("OCULTA") + 16;
+                g.setColor(new Color(0x15151A));
+                g.fillRoundRect(getWidth() - w - 10, 10, w, 20, 20, 20);
+                g.setColor(WARN);
+                g.drawRoundRect(getWidth() - w - 10, 10, w - 1, 19, 20, 20);
+                g.drawString("OCULTA", getWidth() - w - 2, 10 + (20 - fm.getHeight()) / 2 + fm.getAscent());
+            }
             g.dispose();
         }
     }
@@ -539,6 +552,11 @@ public class MainWindow extends JFrame {
             JMenuItem edit = new JMenuItem("Editar archivos");
             edit.addActionListener(e -> openEditor(byId(id)));
             menu.add(edit);
+            if (published != null) {
+                JMenuItem hide = new JMenuItem(inst.hidden ? "Publicar para los jugadores..." : "Ocultar a los jugadores...");
+                hide.addActionListener(e -> { if (byId(id) != null) toggleHidden(byId(id)); });
+                menu.add(hide);
+            }
         }
         if (vault == null || canEdit()) {
             // Con contenido cifrado, exportarlo (descifrado) solo lo puede hacer un administrador.
@@ -634,9 +652,13 @@ public class MainWindow extends JFrame {
         ((Theme.GlowButton) instSettingsBtn).padding(7, 14);
         editBtn.addActionListener(e -> { if (current != null) openEditor(current); });
         editBtn.setVisible(canEdit());
+        ((Theme.GlowButton) hideBtn).padding(7, 14);
+        hideBtn.setVisible(false);
+        hideBtn.addActionListener(e -> { if (current != null) toggleHidden(current); });
         instSettingsBtn.setIcon(new VIcon(VIcon.Kind.GEAR, 16));
         instSettingsBtn.setToolTipText("RAM, argumentos de Java y resolución de esta instancia");
         instSettingsBtn.addActionListener(e -> openInstanceSettings());
+        top.add(hideBtn);
         top.add(editBtn);
         top.add(instSettingsBtn);
         hero.add(top, BorderLayout.NORTH);
@@ -987,6 +1009,7 @@ public class MainWindow extends JFrame {
         updateAccountButton();
         newButton.setVisible(canEdit());
         editBtn.setVisible(canEdit());
+        hideBtn.setVisible(canEdit() && published != null);
         rebuildSidebar();
         rebuildGrid();
         newButton.getParent().revalidate();
@@ -1094,6 +1117,11 @@ public class MainWindow extends JFrame {
         pageName.setText(inst.name);
         pageSubtitle.setText("Minecraft " + inst.mcVersion + " con " + inst.loaderLabel());
         if (inst.loader == mclauncher.model.LoaderType.VANILLA) pageSubtitle.setText("Minecraft " + inst.mcVersion);
+        if (inst.hidden) pageSubtitle.setText(pageSubtitle.getText() + "  ·  Oculta para los jugadores");
+        hideBtn.setVisible(canEdit() && published != null);
+        hideBtn.setText(inst.hidden ? "Publicar" : "Ocultar");
+        hideBtn.setToolTipText(inst.hidden ? "Ahora solo la ven los administradores: publicarla para todos los jugadores"
+                : "Que solo la vean los administradores hasta que la publiques");
         String desc = inst.description == null || inst.description.isBlank() ? "" : inst.description;
         pageDesc.setText(desc.isEmpty() ? "" : "<html><div style='width:520px'>"
                 + escape(desc).replace("\n", "<br>") + "</div></html>");
@@ -1165,6 +1193,7 @@ public class MainWindow extends JFrame {
         browseBtn.setEnabled(!busy && !inSession);
         officialCheck.setEnabled(!busy);
         editBtn.setEnabled(!busy);
+        hideBtn.setEnabled(!busy);
         hero.revalidate();
         hero.repaint();
     }
@@ -1438,6 +1467,30 @@ public class MainWindow extends JFrame {
         updateSidebarSelection();
     }
 
+    /** Oculta la instancia (solo la ven los administradores) o la publica para todos. */
+    private void toggleHidden(Instance inst) {
+        if (!canEdit() || published == null) return;
+        boolean hide = !inst.hidden;
+        String text = hide
+                ? "¿Ocultar «" + inst.name + "» a los jugadores?\n\nDejarán de verla hasta que la publiques. Tú y los demás administradores\n"
+                        + "la seguiréis viendo y podréis editarla. A quien ya la tenga instalada no se le borra nada."
+                : "¿Publicar «" + inst.name + "»?\n\nLes aparecerá a todos los jugadores.";
+        int r = JOptionPane.showConfirmDialog(this, text, hide ? "Ocultar instancia" : "Publicar instancia",
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (r != JOptionPane.YES_OPTION) return;
+        try {
+            store(hide ? "Ocultando…" : "Publicando…", () -> published.setHidden(inst.id, hide));
+        } catch (Exception e) {
+            Ui.error(this, hide ? "No se pudo ocultar" : "No se pudo publicar", e);
+        }
+        reload();
+        if (current != null && !filesPage.isShowing()) refreshPage();
+        if (filesPage.isShowing() && filesPage.instance() != null) {
+            Instance now = byId(filesPage.instance().id);
+            if (now != null) filesPage.externalUpdate(now);
+        }
+    }
+
     private void deleteInstance(Instance inst) {
         if (!canEdit()) return;
         int r = JOptionPane.showConfirmDialog(this,
@@ -1660,6 +1713,7 @@ public class MainWindow extends JFrame {
         mclauncher.vault.AdminSession s = vault.admin;
         if (s != null) s.end();
         vault.admin = null;
+        published.forgetHidden();
         setAdmin(null);
         mclauncher.db.VaultRepository.cleanTemp(false);
         reload();
@@ -1739,7 +1793,13 @@ public class MainWindow extends JFrame {
             instances = new ArrayList<>();
             Ui.error(this, "No se pudo leer la base de datos", e);
         }
-        if (current != null) current = byId(current.id);
+        if (current != null) {
+            current = byId(current.id);
+            // Ya no está (se borró o se ocultó): su página no se queda abierta.
+            if (current == null && !filesPage.isShowing()) {
+                showHome();
+            }
+        }
         rebuildGrid();
         rebuildSidebar();
     }

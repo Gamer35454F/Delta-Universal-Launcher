@@ -141,6 +141,7 @@ final class InstanceFilesPage extends JPanel {
         body.add(buildTreeView(), "tree");
         add(body, BorderLayout.CENTER);
         installDrop();
+        FileIcons.setOpener(f -> inst == null ? null : repo.localFile(inst, f));
     }
 
     void open(Instance instance) {
@@ -1244,6 +1245,7 @@ final class InstanceFilesPage extends JPanel {
 
     private void showProgress(String what, int done, int total) {
         SwingUtilities.invokeLater(() -> {
+            uploadBar.setIndeterminate(false);
             uploadBar.setMaximum(Math.max(1, total));
             uploadBar.setValue(done);
             uploadBar.setString(what + " " + done + "/" + total);
@@ -1462,18 +1464,66 @@ final class InstanceFilesPage extends JPanel {
         }
         CopyFilesDialog.Result res = CopyFilesDialog.choose(SwingUtilities.getWindowAncestor(this), others, tab);
         if (res == null || res.files().isEmpty()) return;
-        run("Copiando " + res.files().size() + " archivos...", true, () -> {
-            List<PackFile> copies = new ArrayList<>();
-            for (PackFile f : res.files()) {
-                PackFile c = f.copy();
-                if (c.source == PackFile.Source.LOCAL) c.pendingSource = repo.localFile(res.from(), f);
-                c.localFile = null;
-                c.addedAt = System.currentTimeMillis();
-                c.addedBy = user();
-                copies.add(c);
+        cloneFiles(inst, res.from(), res.files());
+    }
+
+    /**
+     * Clona archivos de otra instancia con la barra 0/N. En el repositorio cada contenido se guarda una sola vez, así
+     * que basta con apuntar al mismo: no se descarga ni se vuelve a subir nada. Si algo falla, todo queda como estaba.
+     */
+    private void cloneFiles(Instance target, Instance from, List<PackFile> files) {
+        int all = files.size();
+        working.incrementAndGet();
+        showProgress("Clonando", 0, all);
+        io.submit(() -> {
+            List<PackFile> before;
+            synchronized (target) {
+                before = new ArrayList<>(target.files);
             }
-            putAll(copies);
-            return true;
+            int version = target.packVersion;
+            try {
+                List<PackFile> copies = new ArrayList<>();
+                int ready = 0;
+                for (PackFile f : files) {
+                    PackFile c = f.copy();
+                    if (c.source == PackFile.Source.LOCAL && !(repo.sharesFiles() && c.localFile != null)) {
+                        c.pendingSource = repo.localFile(from, f);
+                        c.localFile = null;
+                    } else {
+                        ready++;
+                    }
+                    c.addedAt = System.currentTimeMillis();
+                    c.addedBy = user();
+                    copies.add(c);
+                }
+                putAll(target, copies);
+                target.packVersion++;
+                java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+                if (ready == all) SwingUtilities.invokeLater(() -> uploadBar.setIndeterminate(true)); // un solo guardado
+                repo.save(target, f -> showProgress("Clonando", Math.min(n.incrementAndGet(), all), all));
+                showProgress("Clonando", all, all);
+                SwingUtilities.invokeLater(() -> {
+                    setStatus(all == 1 ? "Archivo clonado ✓" : all + " archivos clonados ✓");
+                    if (target == inst) refreshAll();
+                    onChanged.run();
+                    hideProgressLater();
+                });
+            } catch (Exception e) {
+                synchronized (target) {
+                    target.files.clear();
+                    target.files.addAll(before);
+                }
+                target.packVersion = version;
+                SwingUtilities.invokeLater(() -> {
+                    uploadBar.setIndeterminate(false);
+                    uploadBar.setVisible(false);
+                    setStatus(" ");
+                    if (target == inst) refreshAll();
+                    Ui.error(this, "No se pudo clonar", e);
+                });
+            } finally {
+                working.decrementAndGet();
+            }
         });
     }
 
@@ -1646,7 +1696,7 @@ final class InstanceFilesPage extends JPanel {
         if (!nameField.hasFocus()) nameField.setText(inst.name);
         versionLine.setText("Minecraft " + inst.mcVersion
                 + (inst.loader == null || inst.loader == LoaderType.VANILLA ? "" : "  ·  " + inst.loaderLabel())
-                + "  ·  versión del pack " + inst.packVersion);
+                + "  ·  versión del pack " + inst.packVersion + (inst.hidden ? "  ·  oculta para los jugadores" : ""));
         uploadBtn.setVisible(tab.isList());
         rebuildTabs();
         if (tab.isList()) {

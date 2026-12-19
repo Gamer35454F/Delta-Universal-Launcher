@@ -35,6 +35,8 @@ import java.util.function.Consumer;
 final class InstanceGeneralDialog extends JDialog {
     private final Instance inst;
     private final boolean isNew;
+    /** Al crearla se puede dejar oculta; después se cambia desde su página. */
+    private final boolean canHide;
     private boolean ok;
 
     private final JTextField nameField = new JTextField();
@@ -47,12 +49,14 @@ final class InstanceGeneralDialog extends JDialog {
     private final JTextField cleanField = new JTextField();
     private final JCheckBox cleanAll = new JCheckBox("Mods, resource packs y shaders");
     private final JTextField jvmField = new JTextField();
+    private final JCheckBox hiddenCheck = new JCheckBox("Que solo la vean los administradores hasta que la publique");
     private final JLabel busyLabel = new JLabel(" ");
 
     InstanceGeneralDialog(Window owner, InstanceRepository repo, Instance inst, boolean isNew) {
         super(owner, isNew ? "Nueva instancia" : "Ajustes de la instancia", ModalityType.APPLICATION_MODAL);
         this.inst = inst;
         this.isNew = isNew;
+        this.canHide = isNew && repo instanceof mclauncher.db.VaultRepository;
 
         JPanel content = new Starfield(new BorderLayout(0, 12));
         content.setBorder(BorderFactory.createEmptyBorder(16, 18, 14, 18));
@@ -151,6 +155,9 @@ final class InstanceGeneralDialog extends JDialog {
         cleanRow.add(cleanField, k);
         addRow(form, c, y++, "Carpetas limpias", cleanRow);
         addRow(form, c, y++, "Args. JVM extra", jvmField);
+        hiddenCheck.setOpaque(false);
+        hiddenCheck.setSelected(inst.hidden);
+        if (canHide) addRow(form, c, y++, "Oculta", hiddenCheck);
         c.gridy = y;
         c.gridx = 1;
         form.add(Ui.style(busyLabel, "foreground: $Label.disabledForeground; font: -1"), c);
@@ -243,6 +250,7 @@ final class InstanceGeneralDialog extends JDialog {
             if (n != null) clean.add(n);
         }
         inst.cleanFolders = clean;
+        if (canHide) inst.hidden = hiddenCheck.isSelected();
         ok = true;
         dispose();
     }

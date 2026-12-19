@@ -1,6 +1,7 @@
 package mclauncher.ui;
 
 import mclauncher.AppPaths;
+import mclauncher.db.VaultRepository;
 import mclauncher.install.FileMetadata;
 import mclauncher.model.PackFile;
 import mclauncher.util.Hashing;
@@ -26,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 
 /** Iconos de mods / packs: el extraído del archivo, el de Modrinth (descargado una vez) o uno de reserva. */
 final class FileIcons {
@@ -35,20 +37,26 @@ final class FileIcons {
         return t;
     });
     private static final Map<String, BufferedImage> IMAGES = new ConcurrentHashMap<>();
-    private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();
+    /** Los que no se pudieron cargar y cuándo: se vuelven a probar al rato (pudo ser un corte de red). */
+    private static final Map<String, Long> MISSING = new ConcurrentHashMap<>();
+    private static final long RETRY_MS = 60_000;
+    /** Abre el archivo del mod para sacarle la portada cuando no está en ningún otro sitio. */
+    private static volatile Function<PackFile, Path> opener;
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
 
     private FileIcons() {}
+
+    static void setOpener(Function<PackFile, Path> o) { opener = o; }
 
     /** Icono de size×size. Si hay que descargarlo, devuelve el de reserva y llama a repaint del componente después. */
     static Icon get(PackFile f, int size, Component repaintTarget) {
         String key = key(f);
         BufferedImage img = key == null ? null : IMAGES.get(key);
-        if (img == null && key != null && !MISSING.contains(key) && LOADING.add(key)) {
+        if (img == null && key != null && System.currentTimeMillis() - MISSING.getOrDefault(key, 0L) > RETRY_MS && LOADING.add(key)) {
             LOADER.submit(() -> {
                 BufferedImage loaded = load(f);
                 if (loaded != null) IMAGES.put(key, loaded);
-                else MISSING.add(key);
+                else MISSING.put(key, System.currentTimeMillis());
                 LOADING.remove(key);
                 if (loaded != null && repaintTarget != null) SwingUtilities.invokeLater(repaintTarget::repaint);
             });
@@ -107,16 +115,55 @@ final class FileIcons {
         return null;
     }
 
+    /**
+     * La portada extraída del archivo solo existe en el PC donde se subió el mod: en los demás se usa la de Modrinth y,
+     * si tampoco tiene, se saca del propio archivo.
+     */
     private static BufferedImage load(PackFile f) {
-        try {
-            Path p;
-            if (f.iconFile != null && !f.iconFile.isBlank()) {
-                p = FileMetadata.iconsDir().resolve(f.iconFile).normalize();
-                if (!p.startsWith(FileMetadata.iconsDir())) return null;
-            } else {
-                p = AppPaths.cache().resolve("icons").resolve(Hashing.sha1(f.iconUrl) + ".img");
+        boolean hasFile = f.iconFile != null && !f.iconFile.isBlank();
+        BufferedImage img = hasFile ? extracted(f) : null;
+        if (img == null && f.iconUrl != null && !f.iconUrl.isBlank()) {
+            try {
+                Path p = AppPaths.cache().resolve("icons").resolve(Hashing.sha1(f.iconUrl) + ".img");
                 if (!Files.isRegularFile(p)) Http.download(f.iconUrl, p, null, 0);
+                img = image(p);
+            } catch (Exception ignored) {
+                // sin red o ya no existe
             }
+        }
+        if (img == null && hasFile && f.source == PackFile.Source.LOCAL && opener != null) {
+            Path src = null, named = null;
+            try {
+                src = opener.apply(f);
+                if (src != null && Files.isRegularFile(src)) {
+                    // Los archivos descifrados no llevan extensión de mod, y sin ella no se leen.
+                    Files.createDirectories(VaultRepository.tempDir());
+                    named = Files.createTempFile(VaultRepository.tempDir(), "i", f.path.toLowerCase(java.util.Locale.ROOT).endsWith(".zip") ? ".zip" : ".jar");
+                    Files.copy(src, named, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    FileMetadata.read(f.copy(), named); // deja la portada en iconsDir()
+                }
+                img = extracted(f);
+            } catch (Exception ignored) {
+                // se queda la de reserva
+            } finally {
+                try {
+                    if (named != null) Files.deleteIfExists(named);
+                    if (src != null && src.startsWith(VaultRepository.tempDir())) Files.deleteIfExists(src);
+                } catch (java.io.IOException ignored) {
+                    // se borra al abrir el launcher
+                }
+            }
+        }
+        return img;
+    }
+
+    private static BufferedImage extracted(PackFile f) {
+        Path p = FileMetadata.iconsDir().resolve(f.iconFile).normalize();
+        return p.startsWith(FileMetadata.iconsDir()) ? image(p) : null;
+    }
+
+    private static BufferedImage image(Path p) {
+        try {
             if (!Files.isRegularFile(p)) return null;
             BufferedImage img = ImageIO.read(p.toFile());
             if (img == null) return null;
