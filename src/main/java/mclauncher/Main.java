@@ -19,23 +19,28 @@ public final class Main {
         if (System.getProperty("sun.java2d.d3d") == null) System.setProperty("sun.java2d.d3d", "false");
         SwingUtilities.invokeLater(() -> {
             mclauncher.ui.Look.install();
-            Settings settings = SettingsStore.load();
-            String terms = TermsWindow.version();
-            if (terms.equals(settings.termsAccepted)) {
-                openLauncher(settings);
-                return;
+            // Antes que nada, la versión nueva si la hay (se instala y reinicia sola).
+            mclauncher.ui.StartupUpdate.run(Main::start);
+        });
+    }
+
+    private static void start() {
+        Settings settings = SettingsStore.load();
+        String terms = TermsWindow.version();
+        if (terms.equals(settings.termsAccepted)) {
+            openLauncher(settings);
+            return;
+        }
+        // Primera vez (o condiciones nuevas): hay que aceptarlas para usar el launcher.
+        TermsWindow.showAtStartup(() -> {
+            settings.termsAccepted = terms;
+            settings.termsAcceptedAt = LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+            try {
+                SettingsStore.save(settings);
+            } catch (Exception e) {
+                // Si no se puede guardar, se volverán a pedir la próxima vez.
             }
-            // Primera vez (o condiciones nuevas): hay que aceptarlas para usar el launcher.
-            TermsWindow.showAtStartup(() -> {
-                settings.termsAccepted = terms;
-                settings.termsAcceptedAt = LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
-                try {
-                    SettingsStore.save(settings);
-                } catch (Exception e) {
-                    // Si no se puede guardar, se volverán a pedir la próxima vez.
-                }
-                openLauncher(settings);
-            });
+            openLauncher(settings);
         });
     }
 

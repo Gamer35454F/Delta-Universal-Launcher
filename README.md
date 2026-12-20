@@ -131,9 +131,9 @@ Cuando el **token de lectura** caduque o lo revoques: con el repositorio públic
 
 El launcher se actualiza solo, sin reinstalar el `.exe`:
 
-1. Al abrirse y cada 5 minutos mira `updates/latest.json` en el repositorio de GitHub (con el token de lectura si el repositorio es privado).
+1. Al abrirse, antes de mostrar nada, y después cada 5 minutos, mira `updates/latest.json` en el repositorio de GitHub (con el token de lectura si el repositorio es privado).
 2. Si hay una compilación más nueva que la suya, la descarga a `%APPDATA%\.instancelauncher\update\` y comprueba la **firma** y la **huella** (SHA-256).
-3. Avisa: **Reiniciar ahora** o **Más tarde**. Con «Más tarde» se usa la próxima vez que se abra. Nunca interrumpe una instalación ni una subida.
+3. Si la encontró al abrirse, la instala y se reinicia solo, sin preguntar (`StartupUpdate`). Sin conexión, si tarda más de 6 segundos en responder o si algo falla, se abre con la versión que ya tiene; y solo se reinicia una vez por versión. Si la encontró con el launcher ya abierto, avisa: **Reiniciar ahora** o **Más tarde**. Con «Más tarde» se usa la próxima vez que se abra. Nunca interrumpe una instalación ni una subida.
 4. Al arrancar, `Boot` vuelve a comprobar firma y huella y ejecuta la versión descargada. Si no vale, ejecuta la del `.exe`.
 
 En **Ajustes → Soporte → Actualizaciones** se ve la versión y se puede buscar al momento.

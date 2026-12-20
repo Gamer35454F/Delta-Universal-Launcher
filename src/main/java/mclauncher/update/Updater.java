@@ -33,6 +33,11 @@ public final class Updater {
      * @return la versión lista para usarse al reiniciar, o null si no hay ninguna más nueva
      */
     public static Release check(VaultConfig cfg) throws IOException {
+        return check(cfg, null);
+    }
+
+    /** @param found si hay una versión nueva, se avisa antes de descargarla (en el hilo que llama) */
+    public static synchronized Release check(VaultConfig cfg, java.util.function.Consumer<Release> found) throws IOException {
         if (cfg == null || !cfg.configured()) return null;
         GitHubStore store = new GitHubStore(cfg, () -> null);
         byte[] manifest = store.readRepoFile(REPO_DIR + "/latest.json");
@@ -50,6 +55,7 @@ public final class Updater {
         Release ready = downloaded();
         if (ready != null && ready.build() >= r.build()) return ready;
 
+        if (found != null) found.accept(r);
         byte[] jar = store.readRepoFile(REPO_DIR + "/" + r.file());
         if (jar == null) throw new IOException("Falta " + r.file() + " en el repositorio.");
         if (!r.matches(jar)) throw new SecurityException("La actualización descargada no coincide con la publicada.");
@@ -211,10 +217,37 @@ public final class Updater {
 
     /** Abre de nuevo el launcher (con la versión descargada) y cierra este. */
     public static void restart() throws IOException {
+        launchAgain();
+        System.exit(0);
+    }
+
+    /**
+     * ¿Se puede reiniciar sin preguntar para usar esta versión? Solo una vez por versión: si al reiniciar no se llegó a
+     * usar, se abre el launcher normal en vez de reiniciar sin parar.
+     */
+    public static boolean claimAutoRestart(Release r) {
+        try {
+            Properties h = health();
+            if (intOf(h, "auto") == r.build()) {
+                log("Al abrir: ya se reinició para la compilación " + r.build() + " y no se usó; se sigue con la " + Version.BUILD);
+                return false;
+            }
+            h.setProperty("auto", String.valueOf(r.build()));
+            // Cerrarse para actualizar no cuenta como un arranque fallido de esta versión.
+            if (intOf(h, "build") == Version.BUILD) h.setProperty("starts", "0");
+            saveHealth(h);
+            log("Al abrir: se reinicia con la versión " + r.version() + " (compilación " + r.build() + ")");
+            return true;
+        } catch (IOException e) {
+            return false; // sin poder anotarlo, no se arriesga a reiniciar una y otra vez
+        }
+    }
+
+    /** Abre otra vez el .exe, sin cerrar este. */
+    public static void launchAgain() throws IOException {
         Path exe = exe();
         if (exe == null) throw new IOException("Cierra el launcher y vuelve a abrirlo para usar la versión nueva.");
         new ProcessBuilder(exe.toString()).directory(exe.getParent().toFile()).start();
-        System.exit(0);
     }
 
     private static volatile String lastLogged;
