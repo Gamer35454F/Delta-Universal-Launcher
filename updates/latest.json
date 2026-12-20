@@ -1,9 +1,9 @@
 {
-  "build": 9,
-  "version": "0.3.8",
-  "file": "launcher-9.jar",
-  "sha256": "bb02b5e917d63d08ffc2b1305ee1cb52af4f7d7a98674af518c38beee29a62be",
-  "size": 4266767,
-  "date": "2026-12-19",
-  "notes": "Los mods se preparan mientras se descargan y la instalación sigue donde se quedó si se corta."
+  "build": 10,
+  "version": "0.3.9",
+  "file": "launcher-10.jar",
+  "sha256": "07585a6abe42161dc56902f039f698d8d39eef050cb15322ee1faf342a626ccc",
+  "size": 4267597,
+  "date": "2026-12-20",
+  "notes": "Mejoras al instalar los mods. Con Minecraft cerrado, pulsa Reparar en tu instancia: es rápido y no vuelve a descargar los mods."
 }

@@ -46,12 +46,14 @@ public final class ModDisguise {
     private static final Set<String> TOML_IMAGES = Set.of("logofile", "iconfile", "catalogueimageicon", "cataloguebackground");
 
     /** Sube cuando cambia lo que se oculta: las instalaciones con una versión anterior se vuelven a preparar. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
     /**
      * Desde esta versión no hace falta rehacerlo todo: la 3 solo trata distinto a los mods de {@link #KEEP} y a los
      * que usan sus propias imágenes, y eso se ve en el archivo ya instalado ({@link #needsRedo}).
      */
     public static final int COMPATIBLE = 2;
+    /** Antes de esta versión, lo ya ocultado se revisa con {@link #needsRedo}. La 4 solo cambia el nombre del archivo. */
+    public static final int CONTENT = 3;
 
     /** Mods a los que se deja el nombre y la descripción (disguise-keep.txt). */
     private static final Set<String> KEEP = keepList();
@@ -84,6 +86,18 @@ public final class ModDisguise {
         if (c == PackFile.Category.MODS && low.endsWith(".jar")) return 1;
         if ((c == PackFile.Category.RESOURCEPACKS || c == PackFile.Category.SHADERS) && low.endsWith(".zip")) return 2;
         return 0;
+    }
+
+    /**
+     * Ruta con la que se instala: un mod queda como «mods/mod3f9a0c12b7.jar». Los packs y shaders conservan su nombre
+     * (options.txt y los ajustes de cada shader lo usan). Sale de la ruta, así que no cambia entre instalaciones.
+     * Empieza por letra y no lleva guion: el juego deduce del nombre el módulo de las librerías sin datos.
+     */
+    public static String installedPath(PackFile f) {
+        String rel = PackFile.normalizePath(f.path);
+        if (kind(f) != 1) return rel;
+        return rel.substring(0, rel.indexOf('/') + 1) + "mod"
+                + Hashing.sha1("delta-launcher:archivo:" + rel.toLowerCase(Locale.ROOT)).substring(0, 10) + ".jar";
     }
 
     /** Nombre neutro y estable para un mod (no deja adivinar la huella original). */

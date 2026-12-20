@@ -99,24 +99,52 @@ public final class PackSync {
         java.util.Map<String, Disguised> wasHidden = previous.disguised == null || previous.disguiseVersion < ModDisguise.COMPATIBLE
                 ? java.util.Map.of() : previous.disguised;
         // Ocultados con una versión compatible: solo se rehacen los que ahora se tratan distinto (p. ej. FancyMenu).
-        boolean recheck = previous.disguiseVersion < ModDisguise.VERSION;
+        boolean recheck = previous.disguiseVersion < ModDisguise.CONTENT;
         java.util.Map<String, Disguised> hidden = new java.util.HashMap<>();
         List<PackFile> toHide = new ArrayList<>();
         // Los mods y packs se preparan aquí y pasan a su carpeta ya encriptados: el original nunca se ve en mods/.
         Path staging = metaDir(base).resolve("preparando");
         deleteStaging(staging);
         java.util.Map<PackFile, Path> staged = new java.util.HashMap<>();
+        // Mods instalados con su nombre original por una versión anterior: los ya encriptados solo cambian de nombre.
+        java.util.Map<Path, Path> renames = new java.util.LinkedHashMap<>();
+        java.util.Map<PackFile, Path> plain = new java.util.HashMap<>();
 
         for (PackFile f : inst.files) {
-            String rel = PackFile.normalizePath(f.path);
-            if (rel == null) throw new IOException("Ruta no válida en la instancia: " + f.path);
+            String original = PackFile.normalizePath(f.path);
+            if (original == null) throw new IOException("Ruta no válida en la instancia: " + f.path);
+            boolean hide = !f.onlyIfMissing && f.sha1 != null && ModDisguise.applies(f);
+            String rel = hide ? ModDisguise.installedPath(f) : original;
             Path target = base.resolve(rel).normalize();
             if (!target.startsWith(base) || target.startsWith(metaDir(base)))
                 throw new IOException("Ruta no permitida: " + f.path);
             packKeys.add(key(rel));
             packPaths.add(rel);
 
-            boolean hide = !f.onlyIfMissing && f.sha1 != null && ModDisguise.applies(f);
+            Path named = base.resolve(original).normalize();
+            if (!named.equals(target) && Files.isRegularFile(named)) {
+                boolean ours = previousKeys.contains(key(original));
+                Disguised was = ours ? wasHidden.get(key(original)) : null;
+                if (!Files.exists(target)) {
+                    if (was != null && f.sha1.equalsIgnoreCase(was.from) && was.sha1 != null && Hashing.matches(named, was.sha1)
+                            && !(recheck && ModDisguise.needsRedo(named))) {
+                        renames.put(named, target);
+                        hidden.put(key(rel), was);
+                        unchanged++;
+                        continue;
+                    }
+                    if (Hashing.matches(named, f.sha1)) {
+                        plain.put(f, named); // es el original: se encripta sin volver a descargarlo
+                        toHide.add(f);
+                        unchanged++;
+                        continue;
+                    }
+                }
+                // Versión vieja, o repetido: con los dos a la vez el juego vería el mod dos veces.
+                if (ours) Files.deleteIfExists(named);
+                else moveToBackup(base, named, backup, backedUp);
+            }
+
             if (Files.exists(target)) {
                 if (f.onlyIfMissing) {
                     unchanged++;
@@ -154,6 +182,12 @@ public final class PackSync {
         partial.disguised = new java.util.HashMap<>(wasHidden);
         partial.disguised.putAll(hidden);
         partial.disguiseVersion = wasHidden.isEmpty() ? ModDisguise.VERSION : previous.disguiseVersion;
+        if (!renames.isEmpty()) {
+            // Se anotan los nombres nuevos antes de cambiarlos, por si se corta a mitad.
+            for (Path p : renames.values()) partial.files.add(base.relativize(p).toString().replace('\\', '/'));
+            Json.write(manifestFile, partial);
+            for (var r : renames.entrySet()) Files.move(r.getKey(), r.getValue());
+        }
 
         try {
             int i = 0;
@@ -179,9 +213,14 @@ public final class PackSync {
                     if (ready == null) {
                         ready = staging.resolve(java.util.UUID.randomUUID() + ".tmp");
                         Files.createDirectories(staging);
-                        Files.copy(base.resolve(PackFile.normalizePath(f.path)), ready);
+                        Files.copy(plain.getOrDefault(f, base.resolve(ModDisguise.installedPath(f))), ready);
                     }
                     place(f, ready, base, hidden, partial, manifestFile);
+                    Path old = plain.get(f);
+                    if (old != null) {
+                        if (previousKeys.contains(key(PackFile.normalizePath(f.path)))) Files.deleteIfExists(old);
+                        else moveToBackup(base, old, backup, backedUp);
+                    }
                     l.progress(++h, toHide.size());
                 }
             }
@@ -239,7 +278,7 @@ public final class PackSync {
     /** Encripta un archivo en la carpeta de preparación y lo pasa, ya listo, a su sitio. */
     private static void place(PackFile f, Path ready, Path base, java.util.Map<String, Disguised> hidden, Manifest partial,
                               Path manifestFile) throws IOException {
-        String rel = PackFile.normalizePath(f.path);
+        String rel = ModDisguise.installedPath(f);
         Path target = base.resolve(rel);
         Disguised d = ModDisguise.hide(ready, f) ? new Disguised(f.sha1.toLowerCase(Locale.ROOT), Hashing.sha1(ready)) : null;
         if (d != null) {
