@@ -1696,7 +1696,7 @@ final class InstanceFilesPage extends JPanel {
         if (!nameField.hasFocus()) nameField.setText(inst.name);
         versionLine.setText("Minecraft " + inst.mcVersion
                 + (inst.loader == null || inst.loader == LoaderType.VANILLA ? "" : "  ·  " + inst.loaderLabel())
-                + "  ·  versión del pack " + inst.packVersion + (inst.hidden ? "  ·  oculta para los jugadores" : ""));
+                + "  ·  versión del pack " + inst.packVersion);
         uploadBtn.setVisible(tab.isList());
         rebuildTabs();
         if (tab.isList()) {

@@ -1,9 +1,9 @@
 {
-  "build": 8,
-  "version": "0.3.7",
-  "file": "launcher-8.jar",
-  "sha256": "fa31eec7156e7ad95a1b37ac63fd390de943dfd687fdaddd17cdcae15f9d2c93",
-  "size": 4265874,
+  "build": 9,
+  "version": "0.3.8",
+  "file": "launcher-9.jar",
+  "sha256": "bb02b5e917d63d08ffc2b1305ee1cb52af4f7d7a98674af518c38beee29a62be",
+  "size": 4266767,
   "date": "2026-12-19",
-  "notes": "Arreglos al copiar archivos entre instancias, con barra de progreso. Vuelven las portadas de los mods."
+  "notes": "Los mods se preparan mientras se descargan y la instalación sigue donde se quedó si se corta."
 }

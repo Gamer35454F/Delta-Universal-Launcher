@@ -1,6 +1,7 @@
 package mclauncher.install;
 
 import mclauncher.db.InstanceRepository;
+import mclauncher.db.VaultRepository;
 import mclauncher.model.Instance;
 import mclauncher.model.PackFile;
 import mclauncher.util.Downloads;
@@ -101,6 +102,10 @@ public final class PackSync {
         boolean recheck = previous.disguiseVersion < ModDisguise.VERSION;
         java.util.Map<String, Disguised> hidden = new java.util.HashMap<>();
         List<PackFile> toHide = new ArrayList<>();
+        // Los mods y packs se preparan aquí y pasan a su carpeta ya encriptados: el original nunca se ve en mods/.
+        Path staging = metaDir(base).resolve("preparando");
+        deleteStaging(staging);
+        java.util.Map<PackFile, Path> staged = new java.util.HashMap<>();
 
         for (PackFile f : inst.files) {
             String rel = PackFile.normalizePath(f.path);
@@ -133,32 +138,55 @@ public final class PackSync {
                 if (!previousKeys.contains(key(rel))) moveToBackup(base, target, backup, backedUp);
                 else Files.deleteIfExists(target);
             }
+            if (hide) staged.put(f, staging.resolve(java.util.UUID.randomUUID() + ".tmp"));
             if (f.source == PackFile.Source.LOCAL) copies.add(f);
-            else downloads.add(new Downloads.Task(f.url, target, f.sha1, f.size, true));
-            if (hide) toHide.add(f);
-        }
-
-        int i = 0;
-        for (PackFile f : copies) {
-            Path src = repo.localFile(inst, f);
-            if (!Files.isRegularFile(src)) throw new IOException("Falta el archivo de la instancia en el almacenamiento: " + src);
-            Path target = base.resolve(PackFile.normalizePath(f.path));
-            Files.createDirectories(target.getParent());
-            Files.copy(src, target, StandardCopyOption.REPLACE_EXISTING);
-            l.progress(++i, copies.size());
-        }
-        Downloads.run(downloads, "archivos de la instancia", l);
-
-        // Mods sin nombre ni iconos, y packs con otra huella, para que los launchers no los reconozcan (ModDisguise).
-        if (!toHide.isEmpty()) {
-            l.status("Preparando mods...");
-            int h = 0;
-            for (PackFile f : toHide) {
-                String rel = PackFile.normalizePath(f.path);
-                Path target = base.resolve(rel);
-                if (ModDisguise.hide(target, f)) hidden.put(key(rel), new Disguised(f.sha1.toLowerCase(java.util.Locale.ROOT), Hashing.sha1(target)));
-                l.progress(++h, toHide.size());
+            else {
+                downloads.add(new Downloads.Task(f.url, hide ? staged.get(f) : target, f.sha1, f.size, true));
+                if (hide) toHide.add(f);
             }
+        }
+
+        // Lo que se va colocando se anota al momento: si la instalación se corta, la próxima vez sigue desde ahí.
+        Manifest partial = new Manifest();
+        partial.instanceId = inst.id;
+        partial.packVersion = -1; // a medias: sigue pidiendo instalar
+        partial.files = new ArrayList<>(previous.files);
+        partial.disguised = new java.util.HashMap<>(wasHidden);
+        partial.disguised.putAll(hidden);
+        partial.disguiseVersion = wasHidden.isEmpty() ? ModDisguise.VERSION : previous.disguiseVersion;
+
+        try {
+            int i = 0;
+            if (!copies.isEmpty()) l.status("Descargando archivos (0/" + copies.size() + ")...");
+            for (PackFile f : copies) {
+                Path src = repo.localFile(inst, f);
+                if (!Files.isRegularFile(src)) throw new IOException("Falta el archivo de la instancia en el almacenamiento: " + src);
+                Path ready = staged.get(f);
+                Path target = base.resolve(PackFile.normalizePath(f.path));
+                take(src, ready != null ? ready : target);
+                if (ready != null) place(f, ready, base, hidden, partial, manifestFile);
+                l.status("Descargando archivos (" + ++i + "/" + copies.size() + ")...");
+                l.progress(i, copies.size());
+            }
+            Downloads.run(downloads, "archivos de la instancia", l);
+
+            // Los que se descargan de internet, y los que ya estaban puestos sin encriptar (instalaciones antiguas).
+            if (!toHide.isEmpty()) {
+                l.status("Preparando mods...");
+                int h = 0;
+                for (PackFile f : toHide) {
+                    Path ready = staged.get(f);
+                    if (ready == null) {
+                        ready = staging.resolve(java.util.UUID.randomUUID() + ".tmp");
+                        Files.createDirectories(staging);
+                        Files.copy(base.resolve(PackFile.normalizePath(f.path)), ready);
+                    }
+                    place(f, ready, base, hidden, partial, manifestFile);
+                    l.progress(++h, toHide.size());
+                }
+            }
+        } finally {
+            deleteStaging(staging);
         }
 
         // Lo que puso una versión anterior del pack y ya no está.
@@ -206,6 +234,38 @@ public final class PackSync {
         Json.write(manifestFile, m);
 
         if (backedUp[0] > 0) l.log("Copia de seguridad de lo retirado: " + backup);
+    }
+
+    /** Encripta un archivo en la carpeta de preparación y lo pasa, ya listo, a su sitio. */
+    private static void place(PackFile f, Path ready, Path base, java.util.Map<String, Disguised> hidden, Manifest partial,
+                              Path manifestFile) throws IOException {
+        String rel = PackFile.normalizePath(f.path);
+        Path target = base.resolve(rel);
+        Disguised d = ModDisguise.hide(ready, f) ? new Disguised(f.sha1.toLowerCase(Locale.ROOT), Hashing.sha1(ready)) : null;
+        if (d != null) {
+            hidden.put(key(rel), d);
+            partial.disguised.put(key(rel), d);
+        }
+        if (partial.files.stream().noneMatch(p -> key(p).equals(key(rel)))) partial.files.add(rel);
+        // Se anota antes de moverlo: si se corta justo aquí, no se toma por un archivo del jugador.
+        Json.write(manifestFile, partial);
+        Files.createDirectories(target.getParent());
+        Files.move(ready, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** Pasa un archivo del contenido a {@code dest}. La copia temporal descifrada no se queda en el disco. */
+    private static void take(Path src, Path dest) throws IOException {
+        Files.createDirectories(dest.getParent());
+        if (src.startsWith(VaultRepository.tempDir())) Files.move(src, dest, StandardCopyOption.REPLACE_EXISTING);
+        else Files.copy(src, dest, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static void deleteStaging(Path staging) {
+        try {
+            if (Files.isDirectory(staging)) deleteTree(staging);
+        } catch (IOException ignored) {
+            // se borra en la próxima instalación
+        }
     }
 
     /** Deja solo las copias de seguridad más recientes (con todas las carpetas limpias se crea una por partida). */

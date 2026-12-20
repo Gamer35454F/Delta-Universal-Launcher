@@ -304,7 +304,7 @@ public class MainWindow extends JFrame {
     private void rebuildSidebar() {
         sidebarList.removeAll();
         for (Instance inst : instances) {
-            SideButton b = new SideButton(null, icons.get(inst, 44), inst.hidden ? inst.name + " (oculta para los jugadores)" : inst.name, () -> showInstance(inst));
+            SideButton b = new SideButton(null, icons.get(inst, 44), inst.name, () -> showInstance(inst));
             b.instanceId = inst.id;
             b.setComponentPopupMenu(instanceMenu(inst, false));
             sidebarList.add(b);
@@ -1117,7 +1117,6 @@ public class MainWindow extends JFrame {
         pageName.setText(inst.name);
         pageSubtitle.setText("Minecraft " + inst.mcVersion + " con " + inst.loaderLabel());
         if (inst.loader == mclauncher.model.LoaderType.VANILLA) pageSubtitle.setText("Minecraft " + inst.mcVersion);
-        if (inst.hidden) pageSubtitle.setText(pageSubtitle.getText() + "  ·  Oculta para los jugadores");
         hideBtn.setVisible(canEdit() && published != null);
         hideBtn.setText(inst.hidden ? "Publicar" : "Ocultar");
         hideBtn.setToolTipText(inst.hidden ? "Ahora solo la ven los administradores: publicarla para todos los jugadores"
