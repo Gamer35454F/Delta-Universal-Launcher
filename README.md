@@ -28,7 +28,7 @@ La página de la instancia solo muestra su versión de Minecraft y loader y lo q
 - **Elegir carpetas y archivos:** con el explorador de Windows. Para carpetas solo se ven carpetas.
 - **Inicio:** todas las instancias con su icono y nombre.
 - **Instancia:** portada con la imagen de fondo de la instancia (o su icono pixelado si no tiene); abajo a la izquierda el icono, el nombre, Instalar y Reparar, y la carpeta de instalación. Arriba a la derecha Editar archivos y Ajustes.
-- **Clic derecho en una instancia** (barra lateral o inicio): Abrir carpeta de la instancia, Editar archivos, Exportar como .mrpack y Reparar instancia. En el inicio también Eliminar instancia.
+- **Clic derecho en una instancia** (barra lateral o inicio): Abrir carpeta de la instancia, Editar archivos, Exportar como .mrpack, Reparar instancia y Eliminar instancia. Los administradores también tienen **Eliminar** arriba en la página de la instancia: la quita para todos y borra sus archivos subidos que no use otra instancia.
 
 ### Qué pasa con los archivos del jugador
 

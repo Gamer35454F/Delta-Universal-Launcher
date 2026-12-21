@@ -114,6 +114,8 @@ public class MainWindow extends JFrame {
     private final JButton instSettingsBtn = Theme.outline("Ajustes");
     /** Ocultar la instancia a los jugadores o publicarla (solo con la sesión de administrador). */
     private final JButton hideBtn = Theme.outline("Ocultar");
+    /** Eliminar la instancia (solo con la sesión de administrador). */
+    private final JButton deleteBtn = Theme.outline("Eliminar");
 
     private InstanceFilesPage filesPage;
     /** Administradores: solo con sesión iniciada se pueden crear, editar y borrar instancias. */
@@ -306,7 +308,7 @@ public class MainWindow extends JFrame {
         for (Instance inst : instances) {
             SideButton b = new SideButton(null, icons.get(inst, 44), inst.name, () -> showInstance(inst));
             b.instanceId = inst.id;
-            b.setComponentPopupMenu(instanceMenu(inst, false));
+            b.setComponentPopupMenu(instanceMenu(inst, true));
             sidebarList.add(b);
         }
         sidebarList.revalidate();
@@ -655,9 +657,15 @@ public class MainWindow extends JFrame {
         ((Theme.GlowButton) hideBtn).padding(7, 14);
         hideBtn.setVisible(false);
         hideBtn.addActionListener(e -> { if (current != null) toggleHidden(current); });
+        ((Theme.GlowButton) deleteBtn).padding(7, 14);
+        deleteBtn.setIcon(new VIcon(VIcon.Kind.TRASH, 14, Theme.RED));
+        deleteBtn.setToolTipText("Eliminar esta instancia para todos");
+        deleteBtn.setVisible(canEdit());
+        deleteBtn.addActionListener(e -> { if (current != null) deleteInstance(current); });
         instSettingsBtn.setIcon(new VIcon(VIcon.Kind.GEAR, 16));
         instSettingsBtn.setToolTipText("RAM, argumentos de Java y resolución de esta instancia");
         instSettingsBtn.addActionListener(e -> openInstanceSettings());
+        top.add(deleteBtn);
         top.add(hideBtn);
         top.add(editBtn);
         top.add(instSettingsBtn);
@@ -1009,6 +1017,7 @@ public class MainWindow extends JFrame {
         updateAccountButton();
         newButton.setVisible(canEdit());
         editBtn.setVisible(canEdit());
+        deleteBtn.setVisible(canEdit());
         hideBtn.setVisible(canEdit() && published != null);
         rebuildSidebar();
         rebuildGrid();
@@ -1118,6 +1127,7 @@ public class MainWindow extends JFrame {
         pageSubtitle.setText("Minecraft " + inst.mcVersion + " con " + inst.loaderLabel());
         if (inst.loader == mclauncher.model.LoaderType.VANILLA) pageSubtitle.setText("Minecraft " + inst.mcVersion);
         hideBtn.setVisible(canEdit() && published != null);
+        deleteBtn.setVisible(canEdit());
         hideBtn.setText(inst.hidden ? "Publicar" : "Ocultar");
         hideBtn.setToolTipText(inst.hidden ? "Ahora solo la ven los administradores: publicarla para todos los jugadores"
                 : "Que solo la vean los administradores hasta que la publiques");
@@ -1193,6 +1203,7 @@ public class MainWindow extends JFrame {
         officialCheck.setEnabled(!busy);
         editBtn.setEnabled(!busy);
         hideBtn.setEnabled(!busy);
+        deleteBtn.setEnabled(!busy);
         hero.revalidate();
         hero.repaint();
     }
@@ -1491,13 +1502,20 @@ public class MainWindow extends JFrame {
     }
 
     private void deleteInstance(Instance inst) {
-        if (!canEdit()) return;
-        int r = JOptionPane.showConfirmDialog(this,
-                "¿Eliminar la instancia \"" + inst.name + "\"?\n\n"
+        if (!canEdit() || busy) return;
+        String text = vault != null
+                ? "¿Eliminar «" + inst.name + "» para todos?\n\n"
+                        + "Dejará de aparecer a todos los jugadores y administradores.\n"
+                        + "Se borran sus archivos subidos que no use otra instancia.\n"
+                        + "No se puede deshacer desde el launcher.\n\n"
+                        + "A quien ya la tenga instalada no se le borra su carpeta."
+                : "¿Eliminar la instancia \"" + inst.name + "\"?\n\n"
                         + "Se quita de la base de datos del launcher junto con sus archivos subidos\n"
-                        + "y su perfil en el launcher oficial. La carpeta de instalación no se toca.",
-                "Eliminar instancia", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (r != JOptionPane.YES_OPTION) return;
+                        + "y su perfil en el launcher oficial. La carpeta de instalación no se toca.";
+        Object[] options = {"Eliminar", "Cancelar"};
+        int r = JOptionPane.showOptionDialog(this, text, "Eliminar instancia", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+        if (r != 0) return;
         try {
             if (settings.instances.containsKey(inst.id)) OfficialLauncher.removeProfile(settings.minecraftRoot(), inst);
             store("Borrando…", () -> repo.delete(inst.id));

@@ -1,9 +1,9 @@
 {
-  "build": 11,
-  "version": "0.4.0",
-  "file": "launcher-11.jar",
-  "sha256": "1a8d2ce9218310276eb843a081f0c2e1c722d226f17d0a643ed5ec82f2f486d0",
-  "size": 4271894,
+  "build": 12,
+  "version": "0.4.1",
+  "file": "launcher-12.jar",
+  "sha256": "b437a734fcf315ccadc87ae1fe457725e6e90a3074cfb7ca0a64adcf6701339c",
+  "size": 4272214,
   "date": "2026-12-20",
-  "notes": "A partir de esta versión, el launcher busca actualizaciones al abrirse y las instala solo."
+  "notes": "Se arreglaron bugs de instalación."
 }
