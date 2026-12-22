@@ -17,7 +17,10 @@ public final class MinecraftRoot {
         String home = System.getProperty("user.home");
         if (appData != null) return Path.of(appData, ".minecraft");
         if (OsInfo.isMac()) return Path.of(home, "Library", "Application Support", "minecraft");
-        return Path.of(home, ".minecraft");
+        Path normal = Path.of(home, ".minecraft");
+        // Launcher oficial instalado con Flatpak
+        Path flatpak = Path.of(home, ".var", "app", "com.mojang.Minecraft", ".minecraft");
+        return !Files.isDirectory(normal) && Files.isDirectory(flatpak) ? flatpak : normal;
     }
 
     public static Path versionJar(Path root, String id) { return root.resolve("versions").resolve(id).resolve(id + ".jar"); }

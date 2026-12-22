@@ -127,6 +127,12 @@ Cuando el **token de lectura** caduque o lo revoques: con el repositorio públic
 - Todos los administradores usan el mismo token de escritura, el del propietario, aunque cifrado y solo en memoria. Que solo el propietario pueda añadir administradores lo hace cumplir el launcher. Un administrador con un launcher modificado podría saltárselo, porque tiene el token: dale esa cuenta solo a gente de confianza.
 - Los archivos descargados para no repetir descargas (`cache/stream`, `cache/vault`) se guardan cifrados en el PC.
 
+## Linux (Arch, Ubuntu, Debian, Fedora...)
+
+`.\gradlew.bat linux` crea `build/linux/delta-universal-launcher-<versión>-linux.tar.gz`. El jugador lo descomprime y ejecuta `sh instalar.sh` (sin sudo); después sale en su menú de aplicaciones. Usa el Java 21 del sistema (en Arch, `jre21-openjdk`) y, si falta, dice qué instalar. Como el `.exe`, lleva dentro `launcher.key` y `reader.token`: se reparte, pero no se sube al repositorio. Se actualiza solo, igual que en Windows.
+
+Diferencias en Linux: el selector enseña las carpetas ocultas y empieza en la de Prism, Modrinth o `~/.minecraft`; carpetas y enlaces se abren con `xdg-open`; la clave de la caché se guarda en un archivo que solo lee su dueño (no hay DPAPI).
+
 ## Actualizaciones del launcher
 
 El launcher se actualiza solo, sin reinstalar el `.exe`:

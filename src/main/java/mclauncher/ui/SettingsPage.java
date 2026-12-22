@@ -213,7 +213,7 @@ final class SettingsPage extends JPanel {
         ramBox.setOpaque(false);
         ramBox.add(ramValue, BorderLayout.NORTH);
         ramBox.add(ram, BorderLayout.CENTER);
-        ramBox.add(hint("Tu PC tiene " + gb(totalMb) + ". Deja libre al menos 2 GB para Windows."), BorderLayout.SOUTH);
+        ramBox.add(hint("Tu PC tiene " + gb(totalMb) + ". Deja libre al menos 2 GB para " + (mclauncher.util.OsInfo.isWindows() ? "Windows." : "el sistema.")), BorderLayout.SOUTH);
 
         String example = "-XX:+UseG1GC -XX:MaxGCPauseMillis=100";
         JTextArea jvm = new JTextArea(settings.defaultJvmArgs, 3, 40) {
@@ -345,7 +345,7 @@ final class SettingsPage extends JPanel {
                     JOptionPane.showMessageDialog(this, "Todavía no hay nada en el registro.", "Registro", JOptionPane.INFORMATION_MESSAGE);
                     return;
                 }
-                Desktop.getDesktop().open(log.toFile());
+                mclauncher.util.SystemOpen.path(log);
             } catch (Exception ex) {
                 Ui.error(this, "No se pudo abrir el registro", ex);
             }

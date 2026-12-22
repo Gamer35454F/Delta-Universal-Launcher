@@ -173,7 +173,7 @@ final class VaultAdminUi {
 
     private static void openTokenPage(Component parent) {
         try {
-            Desktop.getDesktop().browse(URI.create(TOKEN_PAGE));
+            mclauncher.util.SystemOpen.link(TOKEN_PAGE);
         } catch (Exception e) {
             JOptionPane.showMessageDialog(parent, "Abre en tu navegador:\n" + TOKEN_PAGE, "Token de GitHub", JOptionPane.INFORMATION_MESSAGE);
         }

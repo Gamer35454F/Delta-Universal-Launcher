@@ -1,2 +1,5 @@
 # Actualizaciones firmadas: se guardan byte a byte (cambiar los saltos de línea rompería la firma)
 updates/** -text
+
+# Archivos de Linux: con saltos de línea de Linux, o no se ejecutan
+linux/** text eol=lf

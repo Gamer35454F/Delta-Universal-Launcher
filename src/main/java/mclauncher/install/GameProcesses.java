@@ -79,6 +79,14 @@ public final class GameProcesses {
     /** Línea de comandos completa de otro proceso (en Windows con NtQueryInformationProcess). */
     static String commandLine(ProcessHandle p) {
         if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+            try {
+                // Java no da las líneas largas, y la de Minecraft lo es.
+                String line = new String(java.nio.file.Files.readAllBytes(Path.of("/proc", String.valueOf(p.pid()), "cmdline")),
+                        java.nio.charset.StandardCharsets.UTF_8).replace('\0', ' ').strip();
+                if (!line.isEmpty()) return line;
+            } catch (java.io.IOException | RuntimeException e) {
+                // macOS, o un proceso de otro usuario
+            }
             return p.info().commandLine().orElse(null);
         }
         Pointer h = null;

@@ -208,6 +208,13 @@ public final class Updater {
 
     /** El .exe con el que se abrió el launcher (null si no se abrió desde el .exe, p. ej. en desarrollo). */
     public static Path exe() {
+        if (!mclauncher.util.OsInfo.isWindows()) {
+            // En Linux, el programa con el que se abrió (linux/delta-launcher) se indica él mismo.
+            String script = System.getProperty("launcher.exe");
+            if (script == null || script.isBlank()) return null;
+            Path p = Path.of(script).toAbsolutePath();
+            return Files.isExecutable(p) ? p : null;
+        }
         String cmd = ProcessHandle.current().info().command().orElse(null);
         if (cmd == null) return null;
         String low = cmd.toLowerCase();
@@ -247,7 +254,9 @@ public final class Updater {
     public static void launchAgain() throws IOException {
         Path exe = exe();
         if (exe == null) throw new IOException("Cierra el launcher y vuelve a abrirlo para usar la versión nueva.");
-        new ProcessBuilder(exe.toString()).directory(exe.getParent().toFile()).start();
+        ProcessBuilder b = new ProcessBuilder(exe.toString()).directory(exe.getParent().toFile());
+        if (!mclauncher.util.OsInfo.isWindows()) b.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
+        b.start();
     }
 
     private static volatile String lastLogged;

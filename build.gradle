@@ -152,6 +152,32 @@ tasks.register('installer', Exec) {
             *cscRefs, file('installer/Installer.cs').absolutePath, new File(setupTmp, 'BuildInfo.cs').absolutePath
 }
 
+// ---------------------------------------------------------------- Linux (Arch incluido)
+// .\gradlew.bat linux  ->  build/linux/delta-universal-launcher-<version>-linux.tar.gz
+// El launcher con su instalador para el usuario (linux/instalar.sh). Usa el Java 21 del sistema. Como el .exe, lleva
+// dentro launcher.key y reader.token: se reparte a los jugadores, no se sube al repositorio.
+tasks.register('linux', Tar) {
+    group = 'distribution'
+    description = 'Crea el paquete para Linux en build/linux.'
+    archiveFileName = "delta-universal-launcher-${version}-linux.tar.gz"
+    destinationDirectory = layout.buildDirectory.dir('linux')
+    compression = Compression.GZIP
+    into 'delta-launcher'
+    from(tasks.named('fatJar')) {
+        rename { 'launcher.jar' }
+        filePermissions { unix('644') }
+    }
+    from('src/main/resources/mclauncher/logo.png') { filePermissions { unix('644') } }
+    from('linux') {
+        include 'LEEME.txt'
+        filePermissions { unix('644') }
+    }
+    from('linux') {
+        include 'delta-launcher', 'instalar.sh'
+        filePermissions { unix('755') }
+    }
+}
+
 // ---------------------------------------------------------------- actualizaciones del launcher
 // 1. Sube launcherBuild en gradle.properties.  2. .\gradlew.bat publishUpdate -Pnotes="Qué cambia"
 // 3. Sube a GitHub la carpeta updates/ (git add updates; commit; push). Los launchers la descargan solos.

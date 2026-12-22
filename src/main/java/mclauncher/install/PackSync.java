@@ -295,8 +295,16 @@ public final class PackSync {
     /** Pasa un archivo del contenido a {@code dest}. La copia temporal descifrada no se queda en el disco. */
     private static void take(Path src, Path dest) throws IOException {
         Files.createDirectories(dest.getParent());
-        if (src.startsWith(VaultRepository.tempDir())) Files.move(src, dest, StandardCopyOption.REPLACE_EXISTING);
-        else Files.copy(src, dest, StandardCopyOption.REPLACE_EXISTING);
+        boolean temp = src.startsWith(VaultRepository.tempDir());
+        if (temp && mclauncher.util.OsInfo.isWindows()) Files.move(src, dest, StandardCopyOption.REPLACE_EXISTING);
+        else if (temp) {
+            // En Linux la copia temporal solo la puede leer su dueño, y moverla a otro disco (p. ej. uno NTFS) puede fallar
+            // al copiar sus permisos: se escribe un archivo nuevo, con los permisos normales de esa carpeta.
+            try (java.io.InputStream in = Files.newInputStream(src)) {
+                Files.copy(in, dest, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.delete(src);
+        } else Files.copy(src, dest, StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static void deleteStaging(Path staging) {

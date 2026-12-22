@@ -67,7 +67,7 @@ final class Ui {
     static void openFolder(Component parent, Path dir) {
         try {
             Files.createDirectories(dir);
-            Desktop.getDesktop().open(dir.toFile());
+            mclauncher.util.SystemOpen.path(dir);
         } catch (IOException | UnsupportedOperationException e) {
             error(parent, "No se pudo abrir la carpeta", e);
         }

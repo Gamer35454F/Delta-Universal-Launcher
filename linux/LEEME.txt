@@ -1,0 +1,25 @@
+DELTA UNIVERSAL LAUNCHER PARA LINUX (Arch, Ubuntu, Debian, Fedora...)
+
+1. Instala Java 21 (solo la primera vez):
+     Arch / Manjaro / EndeavourOS:  sudo pacman -S jre21-openjdk
+     Ubuntu / Debian:               sudo apt install openjdk-21-jre
+     Fedora:                        sudo dnf install java-21-openjdk
+
+2. Abre una terminal en esta carpeta e instala el launcher (sin sudo):
+     sh instalar.sh
+
+3. Ábrelo desde el menú de aplicaciones: «Delta Universal Launcher».
+
+4. En la instancia, elige la carpeta de tu instancia de Minecraft. Suele estar en:
+     Prism Launcher:       ~/.local/share/PrismLauncher/instances/<nombre>
+     Prism (Flatpak):      ~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances/<nombre>
+     Modrinth App:         ~/.local/share/ModrinthApp/profiles/<nombre>
+     Launcher oficial:     ~/.minecraft
+
+El launcher se actualiza solo. No hace falta Wine: si lo usabas con Wine, usa esta versión.
+
+Para quitarlo, borra a mano:
+     la carpeta   ~/.local/share/delta-launcher
+     el acceso    ~/.local/share/applications/delta-launcher.desktop
+     el enlace    ~/.local/bin/delta-launcher
+Los ajustes están en ~/.instancelauncher. Tus instancias de Minecraft no se tocan.

@@ -45,11 +45,21 @@ public final class InstanceInstaller {
         return local.officialProfile != null ? local.officialProfile : !target.thirdParty();
     }
 
+    private static String noPermission(Path dir) {
+        return "No tienes permiso para escribir en esta carpeta:\n" + dir + "\n\nElige la carpeta de tu instancia, dentro de tu carpeta personal, "
+                + "o cambia sus permisos.";
+    }
+
     public static Result install(Instance inst, Settings settings, InstanceRepository repo, ProgressListener l) throws IOException {
         Settings.LocalInstance local = settings.local(inst.id);
         if (local.gameDir == null || local.gameDir.isBlank()) throw new IOException("Elige la carpeta de instalación.");
         Path gameDir = Path.of(local.gameDir);
-        Files.createDirectories(gameDir);
+        try {
+            Files.createDirectories(gameDir);
+        } catch (java.nio.file.AccessDeniedException e) {
+            throw new IOException(noPermission(gameDir), e);
+        }
+        if (!mclauncher.util.OsInfo.isWindows() && !Files.isWritable(gameDir)) throw new IOException(noPermission(gameDir));
         List<String> notes = new ArrayList<>();
 
         TargetDetector.Target target = TargetDetector.detect(gameDir, settings.minecraftRoot());

@@ -280,7 +280,7 @@ final class Theme {
 
     static void browse(JComponent parent, String url) {
         try {
-            Desktop.getDesktop().browse(URI.create(url));
+            mclauncher.util.SystemOpen.link(url);
         } catch (Exception e) {
             Ui.error(parent, "No se pudo abrir el enlace", e);
         }

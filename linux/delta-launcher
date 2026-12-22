@@ -1,0 +1,56 @@
+#!/bin/sh
+# Abre el launcher en Linux con un Java 21 o más nuevo que pueda mostrar ventanas.
+# Se instala con instalar.sh. Para usar un Java concreto: DELTA_JAVA=/ruta/bin/java delta-launcher
+
+self=$(readlink -f "$0")
+dir=$(dirname "$self")
+
+# Las carpetas y mods con tildes o eñes necesitan UTF-8; sin él, Java no puede ni crear los archivos.
+case "${LC_ALL:-${LC_CTYPE:-$LANG}}" in
+    *[Uu][Tt][Ff]8*|*[Uu][Tt][Ff]-8*) ;;
+    *) LC_ALL=C.UTF-8; export LC_ALL ;;
+esac
+
+# Hyprland, Sway, i3, bspwm...: sin esto las ventanas de Java pueden salir en blanco.
+_JAVA_AWT_WM_NONREPARENTING=1
+export _JAVA_AWT_WM_NONREPARENTING
+
+# 0 si es un Java 21+ con ventanas (los paquetes «headless» no traen libawt_xawt.so)
+sirve() {
+    [ -x "$1" ] || return 1
+    real=$(readlink -f "$1")
+    casa=$(dirname "$(dirname "$real")")
+    [ -f "$casa/lib/libawt_xawt.so" ] || return 1
+    v=$("$1" -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1)
+    [ -n "$v" ] && [ "$v" -ge 21 ]
+}
+
+java=
+# El que se pida, el normal del sistema y los demás instalados.
+for j in "$DELTA_JAVA" "${JAVA_HOME:+$JAVA_HOME/bin/java}" "$(command -v java 2>/dev/null)" \
+         /usr/lib/jvm/*/bin/java /usr/lib64/jvm/*/bin/java "$HOME"/.sdkman/candidates/java/*/bin/java; do
+    if [ -n "$j" ] && sirve "$j"; then java=$j; break; fi
+done
+
+if [ -z "$java" ]; then
+    if command -v pacman >/dev/null 2>&1; then orden="sudo pacman -S jre21-openjdk"
+    elif command -v apt >/dev/null 2>&1; then orden="sudo apt install openjdk-21-jre"
+    elif command -v dnf >/dev/null 2>&1; then orden="sudo dnf install java-21-openjdk"
+    elif command -v zypper >/dev/null 2>&1; then orden="sudo zypper install java-21-openjdk"
+    else orden="Instala Java 21 (el JRE completo) con tu gestor de paquetes"
+    fi
+    msg="Falta Java 21 o más nuevo (la versión completa, no la «headless»).
+
+Instálalo desde una terminal y vuelve a abrir el launcher:
+$orden"
+    echo "$msg" >&2
+    [ "$1" = "--comprobar" ] && exit 1
+    if command -v kdialog >/dev/null 2>&1; then kdialog --title "Delta Universal Launcher" --error "$msg"
+    elif command -v zenity >/dev/null 2>&1; then zenity --error --title="Delta Universal Launcher" --text="$msg"
+    elif command -v notify-send >/dev/null 2>&1; then notify-send "Delta Universal Launcher" "$msg"
+    fi
+    exit 1
+fi
+
+if [ "$1" = "--comprobar" ]; then echo "Java encontrado: $java"; exit 0; fi
+exec "$java" --enable-native-access=ALL-UNNAMED "-Dlauncher.exe=$self" -jar "$dir/launcher.jar"

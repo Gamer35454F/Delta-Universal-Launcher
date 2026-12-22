@@ -90,6 +90,13 @@ public final class LocalSecret {
         Files.createDirectories(file.getParent());
         Path tmp = file.resolveSibling("stream.key.tmp");
         Files.write(tmp, available() ? protect(key) : key);
+        if (!available()) {
+            try {
+                Files.setPosixFilePermissions(tmp, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            } catch (UnsupportedOperationException e) {
+                // disco sin permisos de Linux
+            }
+        }
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         streamKey = key;
         return key.clone();

@@ -16,6 +16,7 @@ public final class OsInfo {
     private OsInfo() {}
 
     public static boolean isWindows() { return OS.contains("win"); }
+    public static boolean isLinux() { return !isWindows() && !isMac(); }
     public static boolean isMac() { return OS.contains("mac") || OS.contains("darwin"); }
 
     /** "windows", "osx" o "linux". */

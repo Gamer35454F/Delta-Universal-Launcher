@@ -1251,7 +1251,7 @@ public class MainWindow extends JFrame {
     private void browseDir() {
         if (current == null) return;
         String cur = settings.local(current.id).gameDir == null ? "" : settings.local(current.id).gameDir;
-        Path dir = FilePicker.folder(this, "Carpeta de instalación de " + current.name, cur.isEmpty() ? null : Path.of(cur));
+        Path dir = FilePicker.folder(this, "Carpeta de instalación de " + current.name, cur.isEmpty() ? mclauncher.install.GameFolder.usual() : Path.of(cur));
         if (dir != null) applyDir(dir.toAbsolutePath().toString());
     }
 
@@ -1428,7 +1428,7 @@ public class MainWindow extends JFrame {
                 JOptionPane.WARNING_MESSAGE, null, options, options[1]);
         if (r == 0) {
             try {
-                java.awt.Desktop.getDesktop().browse(java.net.URI.create(mclauncher.install.LoaderCheck.downloadPage(inst.loader)));
+                mclauncher.util.SystemOpen.link(mclauncher.install.LoaderCheck.downloadPage(inst.loader));
             } catch (Exception e) {
                 Ui.error(this, "No se pudo abrir el navegador", "Abre " + mclauncher.install.LoaderCheck.downloadPage(inst.loader) + " en tu navegador.");
             }

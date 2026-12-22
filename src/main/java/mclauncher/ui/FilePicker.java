@@ -97,6 +97,12 @@ final class FilePicker {
         return swing(parent, mode, title, start, fileName, filter, multi);
     }
 
+    /** Con Wine, las carpetas de Linux llegan con el prefijo de abajo, que Java no entiende: son las de la unidad Z:. */
+    static String fromWine(String s) {
+        String unix = "\\\\?\\unix\\";
+        return s.regionMatches(true, 0, unix, 0, unix.length()) ? "Z:\\" + s.substring(unix.length()) : s;
+    }
+
     private interface Task { List<Path> run() throws Exception; }
 
     /**
@@ -135,6 +141,8 @@ final class FilePicker {
         JFileChooser fc = new JFileChooser(start == null ? null : start.toFile());
         fc.setDialogTitle(title);
         fc.setMultiSelectionEnabled(multi);
+        // En Linux las carpetas de Minecraft y de los demás launchers están ocultas (~/.minecraft, ~/.local/share...).
+        fc.setFileHidingEnabled(false);
         if (mode == Mode.FOLDER) fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         if (filter != null) fc.setFileFilter(new FileNameExtensionFilter(filter.name(), filter.extensions()));
         if (fileName != null) fc.setSelectedFile(new File(fileName));
@@ -267,7 +275,7 @@ final class FilePicker {
             if (call(item, ITEM_GET_DISPLAY_NAME, SIGDN_FILESYSPATH, name) != 0) return null;
             String s = name.getValue().getWideString(0);
             OLE32.getFunction("CoTaskMemFree").invokeVoid(new Object[]{name.getValue()});
-            return Path.of(s);
+            return Path.of(fromWine(s));
         }
 
         /** Llama al método número {@code index} de un objeto COM. */
