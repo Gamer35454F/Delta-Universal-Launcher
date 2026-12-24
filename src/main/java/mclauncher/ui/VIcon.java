@@ -17,7 +17,7 @@ import java.awt.geom.RoundRectangle2D;
 
 /** Iconos dibujados con vectores (en una cuadrícula de 24×24). */
 final class VIcon implements Icon {
-    enum Kind { HOME, GEAR, USER, PLUS, PIN, BACK, FOLDER, SEARCH, PENCIL, TRASH, REFRESH, FILE, CHEVRON_RIGHT, CHEVRON_DOWN, EXTERNAL }
+    enum Kind { HOME, GEAR, USER, PLUS, PIN, BACK, FOLDER, SEARCH, PENCIL, TRASH, REFRESH, FILE, CHEVRON_RIGHT, CHEVRON_DOWN, EXTERNAL, MORE }
 
     private final Kind kind;
     private final int size;
@@ -54,6 +54,9 @@ final class VIcon implements Icon {
                 a.add(new Area(new Rectangle2D.Double(4.5, 10, 15, 11)));
                 a.subtract(new Area(new RoundRectangle2D.Double(9.6, 14, 4.8, 8, 1.5, 1.5)));
                 g.fill(a);
+            }
+            case MORE -> {
+                for (int i = 0; i < 3; i++) g.fill(new Ellipse2D.Double(2.5 + i * 7, 9.5, 5, 5));
             }
             case GEAR -> {
                 Area a = new Area(new Ellipse2D.Double(5, 5, 14, 14));

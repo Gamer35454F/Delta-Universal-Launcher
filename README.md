@@ -5,7 +5,7 @@ Instalador de instancias (modpacks) de Minecraft. Instala los mods, las configs 
 ## Cómo lo usa un jugador
 
 1. En su launcher, crea una instancia de la versión de Minecraft y el loader que pide la instancia (por ejemplo Minecraft 1.21.1 con Fabric).
-2. En este launcher, entra en la instancia (desde la cuadrícula o desde la barra lateral).
+2. En este launcher, entra en la instancia (desde el inicio o desde la barra lateral).
 3. En **Carpeta de instalación** elige la carpeta de esa instancia (es obligatorio).
    - Se detecta la disposición de carpetas (mods, config, resourcepacks, saves...). Si se elige la carpeta de fuera de una instancia de Prism/MultiMC, se usa la `.minecraft` de dentro. En CurseForge y Prism/MultiMC también se lee la versión y el loader, y se avisa si no coinciden.
 4. Pulsa **Instalar**. Se copian todos los archivos de la instancia (mods, resource packs, shaders, configs...) en esa carpeta, y nada más: no se instala ni se comprueba Minecraft ni el loader (Fabric, Forge, NeoForge), ni se crea ningún perfil.
@@ -17,17 +17,18 @@ La página de la instancia solo muestra su versión de Minecraft y loader y lo q
 
 **Reparar** vuelve a comprobar todos los archivos. Cuando un administrador cambia la instancia en GitHub, el botón **✓ Instalado** se convierte en **Actualizar**.
 
-**Ajustes** (arriba a la derecha de cada instancia) cambia la RAM, los argumentos de Java y la resolución del perfil oficial. En otros launchers la RAM se ajusta en ese launcher.
+**Ajustes de la instancia** (en «···», arriba a la derecha de cada una) cambia la RAM, los argumentos de Java y la resolución del perfil oficial. En otros launchers la RAM se ajusta en ese launcher.
 
 ### Pantallas
 
 - **Aspecto:** fondo negro con estrellas que flotan y botones blancos que brillan al pasar el ratón. La animación va a 20 fotogramas por segundo, solo vuelve a pintar lo que cambia y se dibuja sin tarjeta gráfica; cuando el launcher no es la ventana activa (por ejemplo mientras juegas) frena poco a poco hasta pararse, y arranca igual de suave al volver. El logo está en `src/main/resources/mclauncher/logo.png` (icono de la ventana, de la barra de tareas y del .exe).
 - **Barra lateral:** inicio, todas las instancias, nueva instancia y ajustes del launcher.
-- **Condiciones de uso:** al abrir el launcher por primera vez aparecen las condiciones (texto en `src/main/resources/mclauncher/terms.txt`). Hay que leer hasta el final, marcar «He leído y acepto» y pulsar **Aceptar y continuar**; **Salir** o cerrar la ventana cierra el launcher. La aceptación se guarda en `settings.json` con la fecha. Si se cambia el texto de las condiciones, se vuelven a pedir. Se pueden releer en Ajustes → Soporte.
-- **Ajustes** (rueda de la barra lateral): pantalla con pestañas para todas las instancias de esta PC. General (fondo animado), Minecraft (carpeta del launcher oficial, tamaño de la ventana del juego, pantalla completa), Rendimiento (RAM y argumentos de JVM; se quitan los que ejecutan programas o cargan agentes), Descargas (archivos a la vez, caché), Almacenamiento (espacio usado y liberar) y Soporte (versión y registro). Se guarda solo; cada instancia puede tener su propia RAM, argumentos y ventana en sus ajustes.
+- **Condiciones de uso:** al abrir el launcher por primera vez aparecen las condiciones (texto en `src/main/resources/mclauncher/terms.txt`). Hay que leer hasta el final, marcar «He leído y acepto» y pulsar **Aceptar y continuar**; **Salir** o cerrar la ventana cierra el launcher. La aceptación se guarda en `settings.json` con la fecha. Si se cambia el texto de las condiciones, se vuelven a pedir. Se pueden releer en Ajustes → Condiciones de uso.
+- **Ajustes** (rueda de la barra lateral): para todas las instancias de esta PC. A la izquierda, General (fondo animado, carpeta del launcher oficial, ventana del juego, descargas a la vez); a la derecha, tarjetas que se desplazan: Memoria, Soporte (versión y registro), Actualizaciones, Almacenamiento (espacio usado y liberar), Argumentos de Java (se quitan los que ejecutan programas o cargan agentes) y Condiciones de uso. Se guarda solo; cada instancia puede tener su propia RAM, argumentos y ventana en sus ajustes.
 - **Elegir carpetas y archivos:** con el explorador de Windows. Para carpetas solo se ven carpetas.
 - **Inicio:** todas las instancias con su icono y nombre.
-- **Instancia:** portada con la imagen de fondo de la instancia (o su icono pixelado si no tiene); abajo a la izquierda el icono, el nombre, Instalar y Reparar, y la carpeta de instalación. Arriba a la derecha Editar archivos y Ajustes.
+- **Inicio:** una tarjeta ancha por instancia, con su logo (el icono sin márgenes transparentes) y su nombre.
+- **Instancia:** arriba, la imagen de fondo con un degradado (o un mosaico con los colores del icono si no tiene) y el logo en el centro; debajo, el botón Instalar / Actualizar / Reparar / Instalado y Cambiar carpeta. Arriba a la derecha, «···» (ajustes, reparar, abrir carpeta) y, para los administradores, Eliminar, Ocultar y Editar archivos.
 - **Clic derecho en una instancia** (barra lateral o inicio): Abrir carpeta de la instancia, Editar archivos, Exportar como .mrpack, Reparar instancia y Eliminar instancia. Los administradores también tienen **Eliminar** arriba en la página de la instancia: la quita para todos y borra sus archivos subidos que no use otra instancia.
 
 ### Qué pasa con los archivos del jugador
@@ -142,7 +143,7 @@ El launcher se actualiza solo, sin reinstalar el `.exe`:
 3. Si la encontró al abrirse, la instala y se reinicia solo, sin preguntar (`StartupUpdate`). Sin conexión, si tarda más de 6 segundos en responder o si algo falla, se abre con la versión que ya tiene; y solo se reinicia una vez por versión. Si la encontró con el launcher ya abierto, avisa: **Reiniciar ahora** o **Más tarde**. Con «Más tarde» se usa la próxima vez que se abra. Nunca interrumpe una instalación ni una subida.
 4. Al arrancar, `Boot` vuelve a comprobar firma y huella y ejecuta la versión descargada. Si no vale, ejecuta la del `.exe`.
 
-En **Ajustes → Soporte → Actualizaciones** se ve la versión y se puede buscar al momento.
+En **Ajustes → Actualizaciones** se ve la versión y se puede buscar al momento.
 
 **Seguridad:**
 - Cada versión va firmada con Ed25519. La llave privada está solo en el PC del desarrollador (`%USERPROFILE%\.delta-launcher\update-signing.key`), nunca en el repositorio ni en el launcher, que solo trae la pública.

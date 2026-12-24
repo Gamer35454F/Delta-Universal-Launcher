@@ -7,8 +7,6 @@ import mclauncher.util.Downloads;
 import mclauncher.util.JvmArgs;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -21,20 +19,15 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.Scrollable;
 import javax.swing.SpinnerNumberModel;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
-import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
-import java.awt.Desktop;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
@@ -48,14 +41,13 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
- * Pantalla de ajustes del launcher (para todas las instancias de esta PC), con pestañas.
+ * Pantalla de ajustes del launcher (para todas las instancias de esta PC): General a la izquierda y el resto en tarjetas a la derecha.
  * Cada cambio se guarda solo; los que afectan al juego también actualizan los perfiles del launcher oficial.
  */
 final class SettingsPage extends JPanel {
@@ -65,56 +57,47 @@ final class SettingsPage extends JPanel {
     private final Timer saveTimer;
     private boolean profilesDirty;
 
-    private final CardLayout tabCards = new CardLayout();
-    private final JPanel tabBody = new JPanel(tabCards);
-    private final List<TabPill> pills = new ArrayList<>();
-
-    // Almacenamiento: tamaños que se calculan al abrir la pestaña
-    private final JLabel storageSize = new JLabel("…"), runtimeSize = new JLabel("…"), cacheSize = new JLabel("…");
+    // Almacenamiento: tamaños que se calculan al abrir la pantalla
+    private final JLabel storageSize = muted("…"), runtimeSize = muted("…"), cacheSize = muted("…");
 
     SettingsPage(Settings settings, Runnable save, Runnable profilesChanged) {
-        super(new BorderLayout());
+        super(null);
         this.settings = settings;
         this.save = save;
         this.profilesChanged = profilesChanged;
         setOpaque(false);
+        setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 6));
         saveTimer = new Timer(600, e -> flush());
         saveTimer.setRepeats(false);
 
-        JPanel header = new JPanel();
-        header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        header.setBorder(BorderFactory.createEmptyBorder(30, 44, 0, 44));
-        header.add(left(Ui.style(new JLabel("Ajustes"), "font: +16 bold")));
-        header.add(Box.createVerticalStrut(6));
-        header.add(left(muted("Aplica a todas las instancias de esta PC")));
-        header.add(Box.createVerticalStrut(18));
-        JPanel tabs = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        tabs.setOpaque(false);
-        String[] names = {"General", "Minecraft", "Rendimiento", "Descargas", "Almacenamiento", "Soporte"};
-        for (String n : names) {
-            TabPill p = new TabPill(n, () -> selectTab(n));
-            pills.add(p);
-            tabs.add(p);
-        }
-        JPanel tabsRow = new JPanel(new BorderLayout());
-        tabsRow.setOpaque(false);
-        tabsRow.add(tabs, BorderLayout.WEST);
-        tabsRow.setBorder(BorderFactory.createEmptyBorder(0, -6, 0, 0));
-        header.add(left(tabsRow));
-        header.add(Box.createVerticalStrut(10));
-        header.add(left(new Line()));
-        add(header, BorderLayout.NORTH);
+        // General, fijo a la izquierda; lo demás, a la derecha en tarjetas que se desplazan.
+        generalCard = new Theme.Card(new BorderLayout(), 100);
+        generalCard.setBorder(BorderFactory.createEmptyBorder(26, 30, 26, 14));
+        generalCard.add(scroll(general()), BorderLayout.CENTER);
+        Stack column = new Stack(12);
+        column.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6));
+        column.add(memory());
+        column.add(support());
+        column.add(updates());
+        column.add(storage());
+        column.add(jvmArgs());
+        column.add(terms());
+        rest = scroll(column);
+        add(generalCard);
+        add(rest);
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentShown(java.awt.event.ComponentEvent e) { refreshSizes(); }
+        });
+    }
 
-        tabBody.setOpaque(false);
-        tabBody.add(scroll(general()), "General");
-        tabBody.add(scroll(minecraft()), "Minecraft");
-        tabBody.add(scroll(performance()), "Rendimiento");
-        tabBody.add(scroll(downloads()), "Descargas");
-        tabBody.add(scroll(storage()), "Almacenamiento");
-        tabBody.add(scroll(support()), "Soporte");
-        add(tabBody, BorderLayout.CENTER);
-        selectTab("General");
+    private final JComponent generalCard, rest;
+
+    @Override public void doLayout() {
+        var in = getInsets();
+        int w = getWidth() - in.left - in.right, h = getHeight() - in.top - in.bottom, gap = 14;
+        int left = Math.round((w - gap) * 0.54f);
+        generalCard.setBounds(in.left, in.top, left, h);
+        rest.setBounds(in.left + left + gap, in.top, w - left - gap, h);
     }
 
     /** Guarda lo pendiente (al salir de la pantalla). */
@@ -132,29 +115,15 @@ final class SettingsPage extends JPanel {
         saveTimer.restart();
     }
 
-    private void selectTab(String name) {
-        for (TabPill p : pills) {
-            p.selected = p.text.equals(name);
-            p.repaint();
-        }
-        tabCards.show(tabBody, name);
-        if (name.equals("Almacenamiento")) refreshSizes();
-    }
+    // ================================================================== tarjetas
 
-    // ================================================================== pestañas
-
-    private JComponent general() {
+    private Stack general() {
         Toggle anim = new Toggle("Estrellas en movimiento", settings.animatedBackground, on -> {
             settings.animatedBackground = on;
             Starfield.setAnimationEnabled(on);
             changed(false);
         });
-        return column(
-                card("Fondo animado", "Las estrellas flotan despacio detrás del launcher. Si lo desactivas se quedan quietas y no gastan CPU.",
-                        null, anim));
-    }
 
-    private JComponent minecraft() {
         JTextField mcDir = new JTextField(settings.minecraftDir);
         mcDir.putClientProperty("JTextField.placeholderText", MinecraftRoot.defaultMinecraftDir().toString());
         onText(mcDir, t -> { settings.minecraftDir = t.trim(); changed(true); });
@@ -173,26 +142,42 @@ final class SettingsPage extends JPanel {
         size.setOpaque(false);
         size.add(labeled("Ancho", w));
         size.add(labeled("Alto", h));
-        size.setMaximumSize(new Dimension(460, Integer.MAX_VALUE));
         Toggle full = new Toggle("Abrir en pantalla completa", settings.fullscreen, on -> {
             settings.fullscreen = on;
             changed(false);
         });
 
-        return column(
-                card("Launcher oficial de Minecraft",
-                        "Su carpeta .minecraft (donde está versions/). Ahí se busca el loader que instaló el jugador y se crean los perfiles de las instancias.",
-                        null, fieldRow(mcDir, browseMc)),
-                card("Ventana del juego",
-                        "Deja 0 para usar el tamaño normal de Minecraft. Cada instancia puede tener el suyo en sus propios ajustes.",
-                        null, size, Box.createVerticalStrut(14), full,
-                        Box.createVerticalStrut(4), hint("La pantalla completa se aplica al instalar o reparar una instancia.")),
-                card("Loaders",
-                        "Fabric, Forge y NeoForge no los instala este launcher: cada jugador instala el que pide la instancia, desde su página oficial o desde su launcher. Al instalar se comprueba que lo tenga.",
-                        null));
+        JLabel value = muted("");
+        JSlider threads = new JSlider(1, 16, Math.max(1, Math.min(16, settings.downloadThreads)));
+        threads.setOpaque(false);
+        threads.setSnapToTicks(true);
+        threads.setMinorTickSpacing(1);
+        Runnable show = () -> value.setText(threads.getValue() == 1 ? "1 archivo a la vez" : threads.getValue() + " archivos a la vez");
+        show.run();
+        threads.addChangeListener(e -> {
+            show.run();
+            if (!threads.getValueIsAdjusting()) {
+                settings.downloadThreads = threads.getValue();
+                Downloads.setParallel(settings.downloadThreads);
+                changed(false);
+            }
+        });
+
+        Stack s = new Stack(20);
+        s.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 14));
+        s.add(group(4, title("General"), new Text("Para todas las instancias de esta PC.", Theme.MUTED, 0)));
+        s.add(group(8, subtitle("Fondo animado"), anim));
+        s.add(group(8, subtitle("Launcher oficial de Minecraft"), fieldRow(mcDir, browseMc),
+                hint("Su carpeta .minecraft, donde está versions/.")));
+        s.add(group(8, subtitle("Ventana del juego"), size, hint("Deja 0 para usar el tamaño normal de Minecraft."), full,
+                hint("La pantalla completa se aplica al instalar o reparar.")));
+        s.add(group(6, titleRow(subtitle("Descargas simultáneas"), value), threads,
+                hint("Bájalo si tu conexión es lenta o se corta.")));
+        s.add(hint("Fabric, Forge y NeoForge no los instala este launcher: cada jugador instala el que pide la instancia."));
+        return s;
     }
 
-    private JComponent performance() {
+    private JComponent memory() {
         long totalMb = totalMemoryMb();
         int maxMb = (int) Math.max(4096, Math.min(32768, totalMb - 2048) / 512 * 512);
         JLabel ramValue = Ui.style(new JLabel(), "font: +2 bold");
@@ -209,14 +194,116 @@ final class SettingsPage extends JPanel {
                 changed(true);
             }
         });
-        JPanel ramBox = new JPanel(new BorderLayout(0, 6));
-        ramBox.setOpaque(false);
-        ramBox.add(ramValue, BorderLayout.NORTH);
-        ramBox.add(ram, BorderLayout.CENTER);
-        ramBox.add(hint("Tu PC tiene " + gb(totalMb) + ". Deja libre al menos 2 GB para " + (mclauncher.util.OsInfo.isWindows() ? "Windows." : "el sistema.")), BorderLayout.SOUTH);
+        return card("Memoria", ramValue, ram, hint("Tu PC tiene " + gb(totalMb) + ". Deja libre al menos 2 GB para "
+                + (mclauncher.util.OsInfo.isWindows() ? "Windows." : "el sistema.")));
+    }
 
+    private JComponent support() {
+        String info = AppPaths.APP_NAME + " " + mclauncher.update.Version.describe()
+                + "\nJava " + System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")"
+                + "\n" + System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch")
+                + "\nMemoria: " + gb(totalMemoryMb());
+        JButton copy = Theme.small("Copiar información");
+        copy.addActionListener(e -> {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(info), null);
+            copy.setText("Copiado");
+            Timer t = new Timer(1500, ev -> copy.setText("Copiar información"));
+            t.setRepeats(false);
+            t.start();
+        });
+        copy.setToolTipText("Si algo falla, pégalo junto con el registro al pedir ayuda");
+
+        JButton openLog = Theme.small("Abrir registro");
+        openLog.setToolTipText("Lo que hace el launcher: descargas, instalaciones y errores");
+        openLog.addActionListener(e -> {
+            Path log = AppPaths.logs().resolve("launcher.log");
+            try {
+                if (!Files.isRegularFile(log)) {
+                    JOptionPane.showMessageDialog(this, "Todavía no hay nada en el registro.", "Registro", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
+                mclauncher.util.SystemOpen.path(log);
+            } catch (Exception ex) {
+                Ui.error(this, "No se pudo abrir el registro", ex);
+            }
+        });
+        JButton openLogs = Theme.small("Carpeta de registros");
+        openLogs.addActionListener(e -> {
+            try {
+                Files.createDirectories(AppPaths.logs());
+            } catch (IOException ignored) {
+                // se intenta abrir igualmente
+            }
+            Ui.openFolder(this, AppPaths.logs());
+        });
+        return card("Soporte", new Text(info, Theme.TEXT, 0), new Buttons(openLog, copy, openLogs));
+    }
+
+    private static String updateText() {
+        mclauncher.update.Release r = mclauncher.update.Updater.downloaded();
+        String now = "Versión " + mclauncher.update.Version.describe() + ".";
+        return r != null && r.build() > mclauncher.update.Version.BUILD
+                ? now + " Descargada la " + r.version() + " (compilación " + r.build() + "): se usa al reiniciar." : now;
+    }
+
+    /** Se buscan solas; aquí se puede buscar ya. */
+    private JComponent updates() {
+        Text state = new Text(updateText(), Theme.TEXT, 0);
+        state.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && state.isShowing()) state.setText(updateText());
+        });
+        JButton check = Theme.small("Buscar ahora");
+        check.addActionListener(e -> {
+            check.setEnabled(false);
+            state.setText("Buscando…");
+            Thread t = new Thread(() -> {
+                String msg;
+                mclauncher.update.Release found = null;
+                try {
+                    found = mclauncher.update.Updater.check(mclauncher.vault.VaultConfig.get());
+                    msg = found == null ? "Tienes la última versión (" + mclauncher.update.Version.describe() + ")." : null;
+                } catch (Exception ex) {
+                    msg = "No se pudo buscar: " + ex.getMessage();
+                }
+                mclauncher.update.Release r = found;
+                String m = msg;
+                SwingUtilities.invokeLater(() -> {
+                    check.setEnabled(true);
+                    state.setText(r != null ? updateText() : m);
+                    if (r != null) UpdatePrompt.offer(this, r);
+                });
+            }, "buscar-actualizacion");
+            t.setDaemon(true);
+            t.start();
+        });
+        return card("Actualizaciones", state, hint("El launcher las busca e instala solo."), new Buttons(check));
+    }
+
+    private JComponent storage() {
+        JButton open = Theme.small("Abrir carpeta del launcher");
+        open.setToolTipText(AppPaths.root().toString());
+        open.addActionListener(e -> Ui.openFolder(this, AppPaths.root()));
+        JButton delRuntime = Theme.small("Borrar");
+        delRuntime.setToolTipText("Ya no se usa: se puede borrar");
+        delRuntime.addActionListener(e -> clearFolder(AppPaths.runtimes(), "el Java que descargaban versiones anteriores",
+                "Ya no se usa."));
+        JButton delCache = Theme.small("Vaciar");
+        delCache.setToolTipText("Se puede vaciar sin perder nada");
+        delCache.addActionListener(e -> clearFolder(AppPaths.cache(), "la caché de descargas",
+                "Los archivos se vuelven a descargar cuando hagan falta."));
+        JButton openStorage = Theme.small("Abrir");
+        openStorage.setToolTipText("Mods, configs y packs propios de cada instancia");
+        openStorage.addActionListener(e -> Ui.openFolder(this, AppPaths.root().resolve("storage")));
+        return card("Almacenamiento",
+                sizeRow("Caché de descargas", cacheSize, delCache),
+                sizeRow("Archivos de las instancias", storageSize, openStorage),
+                sizeRow("Java de versiones anteriores", runtimeSize, delRuntime),
+                new Buttons(open));
+    }
+
+    private JComponent jvmArgs() {
         String example = "-XX:+UseG1GC -XX:MaxGCPauseMillis=100";
-        JTextArea jvm = new JTextArea(settings.defaultJvmArgs, 3, 40) {
+        Text jvm = new Text(settings.defaultJvmArgs, Theme.TEXT, 3) {
             @Override protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
                 if (getText().isEmpty()) {
@@ -230,181 +317,24 @@ final class SettingsPage extends JPanel {
                 }
             }
         };
-        jvm.setLineWrap(true);
-        jvm.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, jvm.getFont().getSize()));
-        JLabel warn = Ui.style(new JLabel(" "), "font: -1");
-        warn.setForeground(Theme.RED);
+        jvm.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, jvm.getFont().getSize() - 1));
+        Text warn = new Text("", Theme.RED, 0);
         Runnable check = () -> {
             List<String> bad = JvmArgs.removed(jvm.getText());
-            warn.setText(bad.isEmpty() ? " " : "Se quitarán: " + String.join(" ", bad));
+            warn.setText(bad.isEmpty() ? "" : "Se quitarán: " + String.join(" ", bad));
+            warn.setVisible(!bad.isEmpty());
         };
         check.run();
         onText(jvm, t -> { settings.defaultJvmArgs = t.trim(); check.run(); changed(true); });
-        JScrollPane jvmScroll = new JScrollPane(jvm);
-        jvmScroll.setBorder(BorderFactory.createLineBorder(new Color(0x2A2A31)));
-
-        return column(
-                card("Memoria RAM", "Para todas las instancias que no tengan la suya propia.", null, ramBox),
-                card("Argumentos de JVM",
-                        "Avanzado. Por seguridad se quitan las flags que ejecutan programas o cargan agentes, y -Xmx/-Xms (la RAM se elige arriba).",
-                        null, jvmScroll, Box.createVerticalStrut(6), warn));
+        return card("Argumentos de Java", jvm, warn,
+                hint("Avanzado. Se quitan las opciones que ejecutan programas y -Xmx/-Xms (la memoria se elige arriba)."));
     }
 
-    private JComponent downloads() {
-        JLabel value = Ui.style(new JLabel(), "font: +2 bold");
-        JSlider threads = new JSlider(1, 16, Math.max(1, Math.min(16, settings.downloadThreads)));
-        threads.setOpaque(false);
-        threads.setSnapToTicks(true);
-        threads.setMinorTickSpacing(1);
-        Runnable show = () -> value.setText(threads.getValue() == 1 ? "1 archivo a la vez" : threads.getValue() + " archivos a la vez");
-        show.run();
-        threads.addChangeListener(e -> {
-            show.run();
-            if (!threads.getValueIsAdjusting()) {
-                settings.downloadThreads = threads.getValue();
-                Downloads.setParallel(settings.downloadThreads);
-                changed(false);
-            }
-        });
-        JPanel box = new JPanel(new BorderLayout(0, 6));
-        box.setOpaque(false);
-        box.add(value, BorderLayout.NORTH);
-        box.add(threads, BorderLayout.CENTER);
-        box.add(hint("Bájalo si tu conexión es lenta o se corta; súbelo si es rápida."), BorderLayout.SOUTH);
-
-        JButton clear = Theme.outline("Vaciar caché");
-        clear.addActionListener(e -> clearFolder(AppPaths.cache(), "la caché de descargas",
-                "Los archivos se vuelven a descargar cuando hagan falta."));
-        return column(
-                card("Descargas simultáneas", "Cuántos archivos (mods, packs, librerías) se bajan a la vez al instalar.", null, box),
-                card("Caché de descargas",
-                        "Instaladores, iconos y archivos ya bajados, para no repetir descargas. Se puede vaciar sin perder nada.",
-                        clear, row(Ui.style(new JLabel("Ocupa"), "foreground: #9A9AA3"), cacheSize)));
-    }
-
-    private JComponent storage() {
-        JButton open = Theme.outline("Abrir carpeta");
-        open.addActionListener(e -> Ui.openFolder(this, AppPaths.root()));
-        JLabel path = new JLabel(AppPaths.root().toString());
-        path.setForeground(Theme.TEXT);
-
-        JButton delRuntime = Theme.small("Borrar");
-        delRuntime.addActionListener(e -> clearFolder(AppPaths.runtimes(), "el Java que descargaban versiones anteriores",
-                "Ya no se usa."));
-        JButton delCache = Theme.small("Vaciar");
-        delCache.addActionListener(e -> clearFolder(AppPaths.cache(), "la caché de descargas",
-                "Los archivos se vuelven a descargar cuando hagan falta."));
-        JButton openStorage = Theme.small("Abrir");
-        openStorage.addActionListener(e -> Ui.openFolder(this, AppPaths.root().resolve("storage")));
-
-        JPanel list = new JPanel();
-        list.setOpaque(false);
-        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
-        list.add(sizeRow("Archivos subidos a las instancias", "Mods, configs y packs propios de cada instancia.", storageSize, openStorage));
-        list.add(Box.createVerticalStrut(10));
-        list.add(sizeRow("Java de versiones anteriores", "Ya no se usa: se puede borrar.", runtimeSize, delRuntime));
-        list.add(Box.createVerticalStrut(10));
-        list.add(sizeRow("Caché de descargas", "Se puede vaciar sin perder nada.", cacheSize, delCache));
-
-        return column(
-                card("Carpeta del launcher", "Base de datos de instancias, iconos, ajustes y registros de esta PC.", open, path),
-                card("Espacio usado", "Lo que ocupa cada parte en el disco.", null, list));
-    }
-
-    private static String updateText() {
-        mclauncher.update.Release r = mclauncher.update.Updater.downloaded();
-        String now = "Versión " + mclauncher.update.Version.describe() + ".";
-        return r != null && r.build() > mclauncher.update.Version.BUILD
-                ? "<html>" + now + " Descargada la " + r.version() + " (compilación " + r.build() + "): se usa al reiniciar.</html>" : now;
-    }
-
-    private JComponent support() {
-        String info = AppPaths.APP_NAME + " " + mclauncher.update.Version.describe()
-                + "\nJava " + System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")"
-                + "\n" + System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch")
-                + "\nMemoria: " + gb(totalMemoryMb());
-        JTextArea text = new JTextArea(info);
-        text.setEditable(false);
-        text.setOpaque(false);
-        text.setForeground(Theme.TEXT);
-        text.setBorder(null);
-        JButton copy = Theme.outline("Copiar información");
-        copy.addActionListener(e -> {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(info), null);
-            copy.setText("Copiado");
-            Timer t = new Timer(1500, ev -> copy.setText("Copiar información"));
-            t.setRepeats(false);
-            t.start();
-        });
-
-        JButton openLog = Theme.primary("Abrir registro");
-        openLog.addActionListener(e -> {
-            Path log = AppPaths.logs().resolve("launcher.log");
-            try {
-                if (!Files.isRegularFile(log)) {
-                    JOptionPane.showMessageDialog(this, "Todavía no hay nada en el registro.", "Registro", JOptionPane.INFORMATION_MESSAGE);
-                    return;
-                }
-                mclauncher.util.SystemOpen.path(log);
-            } catch (Exception ex) {
-                Ui.error(this, "No se pudo abrir el registro", ex);
-            }
-        });
-        JButton openLogs = Theme.outline("Abrir carpeta de registros");
-        openLogs.addActionListener(e -> {
-            try {
-                Files.createDirectories(AppPaths.logs());
-            } catch (IOException ignored) {
-                // se intenta abrir igualmente
-            }
-            Ui.openFolder(this, AppPaths.logs());
-        });
-        JPanel logButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        logButtons.setOpaque(false);
-        logButtons.add(openLog);
-        logButtons.add(openLogs);
-
-        // Actualizaciones del launcher: se buscan solas; aquí se puede buscar ya.
-        JLabel updateState = muted(updateText());
-        updateState.addHierarchyListener(e -> {
-            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && updateState.isShowing()) {
-                updateState.setText(updateText());
-            }
-        });
-        JButton checkUpdate = Theme.outline("Buscar ahora");
-        checkUpdate.addActionListener(e -> {
-            checkUpdate.setEnabled(false);
-            updateState.setText("Buscando…");
-            Thread t = new Thread(() -> {
-                String msg;
-                mclauncher.update.Release found = null;
-                try {
-                    found = mclauncher.update.Updater.check(mclauncher.vault.VaultConfig.get());
-                    msg = found == null ? "Tienes la última versión (" + mclauncher.update.Version.describe() + ")." : null;
-                } catch (Exception ex) {
-                    msg = "No se pudo buscar: " + ex.getMessage();
-                }
-                mclauncher.update.Release r = found;
-                String m = msg;
-                SwingUtilities.invokeLater(() -> {
-                    checkUpdate.setEnabled(true);
-                    updateState.setText(r != null ? updateText() : "<html>" + m + "</html>");
-                    if (r != null) UpdatePrompt.offer(this, r);
-                });
-            }, "buscar-actualizacion");
-            t.setDaemon(true);
-            t.start();
-        });
-
-        JButton terms = Theme.outline("Ver condiciones");
+    private JComponent terms() {
+        JButton terms = Theme.small("Ver condiciones");
         terms.addActionListener(e -> TermsWindow.showReadOnly(this, settings.termsAcceptedAt));
-
-        return column(
-                card("Versión", "Si algo falla, copia esto y pégalo junto con el registro al pedir ayuda.", copy, text),
-                card("Actualizaciones", "El launcher se actualiza solo: busca versiones nuevas al abrirse y cada 5 minutos, y las instala al reiniciarlo.", checkUpdate, updateState),
-                card("Registro", "Lo que hace el launcher: descargas, instalaciones y errores.", null, indent(logButtons)),
-                card("Condiciones de uso", settings.termsAcceptedAt == null || settings.termsAcceptedAt.isBlank()
-                        ? "Las que aceptaste al abrir el launcher." : "Aceptadas el " + settings.termsAcceptedAt + ".", terms));
+        return card("Condiciones de uso", new Text(settings.termsAcceptedAt == null || settings.termsAcceptedAt.isBlank()
+                ? "Las que aceptaste al abrir el launcher." : "Aceptadas el " + settings.termsAcceptedAt + ".", Theme.TEXT, 0), new Buttons(terms));
     }
 
     // ================================================================== almacenamiento
@@ -494,46 +424,138 @@ final class SettingsPage extends JPanel {
 
     // ================================================================== piezas
 
-    /** Tarjeta con título, descripción, un botón opcional a la derecha y su contenido debajo. */
-    private static JComponent card(String title, String desc, JComponent action, Component... body) {
-        Theme.Card card = new Theme.Card(new BorderLayout(), 16);
-        card.setBorder(BorderFactory.createEmptyBorder(18, 20, 20, 20));
-        JPanel head = new JPanel(new BorderLayout(16, 0));
-        head.setOpaque(false);
-        JPanel text = new JPanel();
-        text.setOpaque(false);
-        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
-        text.add(left(Ui.style(new JLabel(title), "font: +5 bold")));
-        text.add(Box.createVerticalStrut(5));
-        text.add(left(muted("<html>" + desc + "</html>")));
-        head.add(text, BorderLayout.CENTER);
-        if (action != null) {
-            JPanel a = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-            a.setOpaque(false);
-            a.add(action);
-            head.add(a, BorderLayout.EAST);
-        }
-        card.add(head, BorderLayout.NORTH);
-        if (body.length > 0) {
-            JPanel content = new JPanel();
-            content.setOpaque(false);
-            content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-            content.setBorder(BorderFactory.createEmptyBorder(16, 0, 0, 0));
-            for (Component c : body) content.add(c instanceof JComponent j ? left(j) : c);
-            card.add(content, BorderLayout.CENTER);
-        }
+    /** Tarjeta redondeada con su título y lo que lleva debajo. */
+    private static JComponent card(String title, JComponent... body) {
+        Theme.Card card = new Theme.Card(new BorderLayout(), 56);
+        card.setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
+        Stack s = new Stack(10);
+        s.add(title(title));
+        for (JComponent c : body) s.add(c);
+        card.add(s);
         return card;
     }
 
-    /** Columna de tarjetas que ocupa el ancho disponible (con un máximo cómodo de leer). */
-    private static JComponent column(JComponent... cards) {
-        Column col = new Column();
-        col.setBorder(BorderFactory.createEmptyBorder(20, 44, 30, 44));
-        for (int i = 0; i < cards.length; i++) {
-            if (i > 0) col.add(Box.createVerticalStrut(14));
-            col.add(left(cards[i]));
+    private static Stack group(int gap, JComponent... items) {
+        Stack s = new Stack(gap);
+        for (JComponent c : items) s.add(c);
+        return s;
+    }
+
+    /** Alto que necesita algo cuyo texto o botones pasan a otra línea según el ancho. */
+    private interface Fluid { int heightFor(int width); }
+
+    private static int heightFor(Component c, int width) {
+        if (c instanceof Theme.Card card) {
+            var in = card.getInsets();
+            return ((Fluid) card.getComponent(0)).heightFor(width - in.left - in.right) + in.top + in.bottom;
         }
-        return col;
+        return c instanceof Fluid f ? f.heightFor(width) : c.getPreferredSize().height;
+    }
+
+    /** Uno debajo de otro, a todo el ancho y con el alto que pida cada uno para ese ancho. */
+    private static final class Stack extends JPanel implements Scrollable, Fluid {
+        private final int gap;
+
+        Stack(int gap) {
+            super(null);
+            this.gap = gap;
+            setOpaque(false);
+        }
+
+        @Override public int heightFor(int width) {
+            var in = getInsets();
+            int h = 0;
+            for (Component c : getComponents()) {
+                if (c.isVisible()) h += (h == 0 ? 0 : gap) + SettingsPage.heightFor(c, width - in.left - in.right);
+            }
+            return h + in.top + in.bottom;
+        }
+
+        @Override public void doLayout() {
+            var in = getInsets();
+            int w = getWidth() - in.left - in.right, y = in.top;
+            for (Component c : getComponents()) {
+                if (!c.isVisible()) continue;
+                int h = SettingsPage.heightFor(c, w);
+                c.setBounds(in.left, y, c instanceof Toggle ? Math.min(w, c.getPreferredSize().width) : w, h);
+                y += h + gap;
+            }
+        }
+
+        @Override public Dimension getPreferredSize() {
+            int w = getParent() instanceof javax.swing.JViewport v ? v.getWidth() : getWidth();
+            return new Dimension(100, heightFor(Math.max(60, w)));
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 24; }
+        @Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return r.height - 40; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    /** Texto que pasa de línea. Con rows > 0 se puede escribir en él y ocupa al menos esas líneas. */
+    private static class Text extends JTextArea implements Fluid {
+        private final int rows;
+
+        Text(String text, Color color, int rows) {
+            super(text);
+            this.rows = rows;
+            setLineWrap(true);
+            setWrapStyleWord(rows == 0);
+            setForeground(color);
+            setFont(new JLabel().getFont());
+            if (rows > 0) {
+                setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0x2A2A31)),
+                        BorderFactory.createEmptyBorder(7, 9, 7, 9)));
+                return;
+            }
+            setEditable(false);
+            setFocusable(false);
+            setOpaque(false);
+            setBorder(null);
+            setCursor(Cursor.getDefaultCursor());
+            // Cambiar el texto no debe desplazar la columna hasta aquí.
+            ((javax.swing.text.DefaultCaret) getCaret()).setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);
+        }
+
+        @Override public int heightFor(int width) {
+            var in = getInsets();
+            javax.swing.text.View v = getUI().getRootView(this);
+            v.setSize(Math.max(20, width - in.left - in.right), Integer.MAX_VALUE);
+            return Math.max((int) Math.ceil(v.getPreferredSpan(javax.swing.text.View.Y_AXIS)), rows * getRowHeight()) + in.top + in.bottom;
+        }
+    }
+
+    /** Botones pequeños seguidos; los que no caben pasan a la línea de abajo. */
+    private static final class Buttons extends JPanel implements Fluid {
+        private static final int HALO = 5;
+
+        Buttons(JButton... buttons) {
+            super(null);
+            setOpaque(false);
+            for (JButton b : buttons) add(b);
+        }
+
+        @Override public int heightFor(int width) { return place(width, false); }
+
+        @Override public void doLayout() { place(getWidth(), true); }
+
+        /** El margen del brillo del primer botón queda fuera, para que se vea alineado con el texto. */
+        private int place(int width, boolean move) {
+            int x = -HALO, y = 0, row = 0;
+            for (Component c : getComponents()) {
+                Dimension d = c.getPreferredSize();
+                if (x > 0 && x + d.width > width + HALO) {
+                    x = -HALO;
+                    y += row;
+                }
+                if (move) c.setBounds(x, y, d.width, d.height);
+                x += d.width;
+                row = d.height;
+            }
+            return y + row;
+        }
     }
 
     private static JScrollPane scroll(JComponent c) {
@@ -545,23 +567,9 @@ final class SettingsPage extends JPanel {
         return sp;
     }
 
-    private static final class Column extends JPanel implements Scrollable {
-        Column() {
-            setOpaque(false);
-            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        }
+    private static JLabel title(String text) { return Ui.style(new JLabel(text), "font: +7 bold"); }
 
-        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
-        @Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 24; }
-        @Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return r.height - 40; }
-        @Override public boolean getScrollableTracksViewportWidth() { return true; }
-        @Override public boolean getScrollableTracksViewportHeight() { return false; }
-    }
-
-    private static <T extends JComponent> T left(T c) {
-        c.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return c;
-    }
+    private static JLabel subtitle(String text) { return Ui.style(new JLabel(text), "font: +1 bold"); }
 
     private static JLabel muted(String text) {
         JLabel l = new JLabel(text);
@@ -569,31 +577,25 @@ final class SettingsPage extends JPanel {
         return l;
     }
 
-    private static JLabel hint(String text) {
-        JLabel l = Ui.style(new JLabel(text), "font: -1");
-        l.setForeground(Theme.DIM);
-        return l;
+    private static JComponent hint(String text) {
+        Text t = new Text(text, Theme.MUTED, 0);
+        t.setFont(t.getFont().deriveFont(t.getFont().getSize2D() - 1));
+        return t;
     }
 
-    private static JPanel row(Component... cs) {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private static JPanel titleRow(JLabel title, JLabel value) {
+        JPanel p = new JPanel(new BorderLayout(10, 0));
         p.setOpaque(false);
-        p.setBorder(BorderFactory.createEmptyBorder(0, -8, 0, 0));
-        for (Component c : cs) p.add(c);
+        p.add(title, BorderLayout.WEST);
+        p.add(value, BorderLayout.EAST);
         return p;
     }
 
-    private static JComponent indent(JComponent c) {
-        c.setBorder(BorderFactory.createEmptyBorder(0, -9, 0, 0));
-        return c;
-    }
-
     private static JPanel fieldRow(JTextField field, JButton button) {
-        JPanel p = new JPanel(new BorderLayout(8, 0));
+        JPanel p = new JPanel(new BorderLayout(4, 0));
         p.setOpaque(false);
         p.add(field, BorderLayout.CENTER);
         p.add(button, BorderLayout.EAST);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, p.getPreferredSize().height));
         return p;
     }
 
@@ -605,22 +607,15 @@ final class SettingsPage extends JPanel {
         return p;
     }
 
-    private static JPanel sizeRow(String title, String desc, JLabel size, JButton action) {
-        JPanel p = new JPanel(new BorderLayout(14, 0));
+    private static JPanel sizeRow(String title, JLabel size, JButton action) {
+        JPanel p = new JPanel(new BorderLayout(8, 0));
         p.setOpaque(false);
-        JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 1));
         text.setOpaque(false);
-        text.add(Ui.style(new JLabel(title), "font: bold"));
-        text.add(hint(desc));
+        text.add(new JLabel(title));
+        text.add(size);
         p.add(text, BorderLayout.CENTER);
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
-        right.setOpaque(false);
-        size.setForeground(Theme.TEXT);
-        size.setHorizontalAlignment(SwingConstants.RIGHT);
-        right.add(size);
-        right.add(action);
-        p.add(right, BorderLayout.EAST);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, p.getPreferredSize().height));
+        p.add(action, BorderLayout.EAST);
         return p;
     }
 
@@ -637,63 +632,6 @@ final class SettingsPage extends JPanel {
             @Override public void removeUpdate(DocumentEvent e) { action.accept(c.getText()); }
             @Override public void changedUpdate(DocumentEvent e) { action.accept(c.getText()); }
         });
-    }
-
-    /** Línea fina bajo las pestañas. */
-    private static final class Line extends JComponent {
-        Line() {
-            setPreferredSize(new Dimension(10, 1));
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
-        }
-
-        @Override protected void paintComponent(Graphics g) {
-            g.setColor(new Color(255, 255, 255, 30));
-            g.fillRect(0, 0, getWidth(), 1);
-        }
-    }
-
-    /** Pestaña con forma de píldora: la elegida lleva fondo y borde. */
-    private static final class TabPill extends JComponent {
-        final String text;
-        boolean selected, hover;
-
-        TabPill(String text, Runnable action) {
-            this.text = text;
-            setFont(new JLabel().getFont().deriveFont(java.awt.Font.BOLD));
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() {
-                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
-                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
-                @Override public void mousePressed(MouseEvent e) { if (SwingUtilities.isLeftMouseButton(e)) action.run(); }
-            });
-        }
-
-        @Override public Dimension getPreferredSize() {
-            var fm = getFontMetrics(getFont());
-            return new Dimension(fm.stringWidth(text) + 32, fm.getHeight() + 18);
-        }
-
-        @Override protected void paintComponent(Graphics g0) {
-            Graphics2D g = (Graphics2D) g0.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            int w = getWidth(), h = getHeight();
-            if (selected) {
-                g.setColor(new Color(255, 255, 255, 22));
-                g.fillRoundRect(0, 0, w - 1, h - 1, 12, 12);
-                g.setColor(new Color(255, 255, 255, 70));
-                g.setStroke(new BasicStroke(1f));
-                g.drawRoundRect(0, 0, w - 1, h - 1, 12, 12);
-            } else if (hover) {
-                g.setColor(new Color(255, 255, 255, 10));
-                g.fillRoundRect(0, 0, w - 1, h - 1, 12, 12);
-            }
-            g.setFont(getFont());
-            g.setColor(selected || hover ? Theme.TEXT : Theme.MUTED);
-            var fm = g.getFontMetrics();
-            g.drawString(text, (w - fm.stringWidth(text)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
-            g.dispose();
-        }
     }
 
     private static Color blend(Color a, Color b, float t) {

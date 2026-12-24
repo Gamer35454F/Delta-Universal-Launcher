@@ -85,33 +85,27 @@ public class MainWindow extends JFrame {
     private final CardLayout cards = new CardLayout();
     private final JPanel center = new JPanel(cards);
     private final JPanel sidebarList = new JPanel();
-    private final JPanel grid = new JPanel(new WrapLayout(FlowLayout.LEFT, 14, 14));
-    private final JLabel homeCount = new JLabel();
+    private final JPanel grid = new CardList();
     private SideButton homeButton;
 
     // Página de instancia
     private Instance current;
     private final Hero hero = new Hero();
-    private final JLabel pageIcon = new JLabel();
-    private final JLabel pageName = new JLabel();
     private final JLabel pageSubtitle = new JLabel();
-    private final JLabel pageDesc = new JLabel();
     private final JLabel pageStatus = new JLabel(" ");
     private final JButton mainBtn = Theme.primary("INSTALAR");
     private final JLabel detectLabel = new JLabel(" ");
-    private final javax.swing.JCheckBox officialCheck = new javax.swing.JCheckBox();
-    private final JButton repairBtn = Theme.outline("Reparar");
     /** Instalada y al día; cuando hay cambios en GitHub se convierte en «Actualizar». */
-    private final JButton installedBtn = Theme.outline("✓ Instalado");
-    private final JButton updateBtn = Theme.primary("Actualizar");
+    private final JButton installedBtn = Theme.outline("✓ INSTALADO");
+    private final JButton updateBtn = Theme.primary("ACTUALIZAR");
     private final JProgressBar progress = new JProgressBar();
     private final JLabel progressLabel = new JLabel(" ");
-    private final JPanel progressRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+    private final JPanel progressRow = new Column();
+    private final JPanel folderInfo = new Column();
     private final JLabel folderPath = new JLabel();
     private final JButton browseBtn = Theme.small("Cambiar carpeta");
-    private final JLabel contentLabel = new JLabel();
     private final JButton editBtn = Theme.outline("Editar archivos");
-    private final JButton instSettingsBtn = Theme.outline("Ajustes");
+    private final JButton moreBtn = Theme.outline("");
     /** Ocultar la instancia a los jugadores o publicarla (solo con la sesión de administrador). */
     private final JButton hideBtn = Theme.outline("Ocultar");
     /** Eliminar la instancia (solo con la sesión de administrador). */
@@ -399,16 +393,6 @@ public class MainWindow extends JFrame {
     private JComponent buildHome() {
         JPanel home = new JPanel(new BorderLayout());
         home.setOpaque(false);
-        JPanel header = new JPanel(new BorderLayout());
-        header.setOpaque(false);
-        header.setBorder(BorderFactory.createEmptyBorder(22, 28, 4, 28));
-        header.add(Ui.style(new JLabel("Instancias"), "font: +12 bold"), BorderLayout.WEST);
-        Ui.style(homeCount, "foreground: #9A9AA3");
-        header.add(homeCount, BorderLayout.EAST);
-        home.add(header, BorderLayout.NORTH);
-
-        grid.setOpaque(false);
-        grid.setBorder(BorderFactory.createEmptyBorder(4, 14, 14, 14));
         JScrollPane sp = new JScrollPane(grid);
         sp.setBorder(null);
         Theme.clear(sp);
@@ -443,17 +427,54 @@ public class MainWindow extends JFrame {
                 grid.add(Ui.style(new JLabel("No hay instancias disponibles."), "foreground: #9A9AA3"));
             }
         }
-        homeCount.setText(instances.size() == 1 ? "1 instancia" : instances.size() + " instancias");
         grid.revalidate();
         grid.repaint();
     }
 
+    /** Lista del inicio: una tarjeta por fila, tan ancha como la ventana. */
+    private static final class CardList extends JPanel implements javax.swing.Scrollable {
+        private static final int GAP = 14;
+
+        CardList() {
+            super(null);
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 12));
+        }
+
+        @Override public void doLayout() {
+            java.awt.Insets in = getInsets();
+            int y = in.top, room = getWidth() - in.left - in.right;
+            for (Component c : getComponents()) {
+                Dimension d = c.getPreferredSize();
+                c.setBounds(in.left, y, c instanceof Card ? room : Math.min(room, d.width), d.height);
+                y += d.height + GAP;
+            }
+        }
+
+        @Override public Dimension getPreferredSize() {
+            java.awt.Insets in = getInsets();
+            int w = 0, h = 0;
+            for (Component c : getComponents()) {
+                Dimension d = c.getPreferredSize();
+                w = Math.max(w, d.width);
+                h += d.height + (h == 0 ? 0 : GAP);
+            }
+            return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int orientation, int direction) { return 24; }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int orientation, int direction) { return r.height - 40; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
     private abstract static class Card extends JComponent {
+        static final int ARC = 76;
         boolean hover;
 
-        Card() {
-            Dimension d = new Dimension(176, 206);
-            setPreferredSize(d);
+        Card(int height) {
+            setPreferredSize(new Dimension(320, height));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
@@ -466,28 +487,31 @@ public class MainWindow extends JFrame {
 
         void paintBg(Graphics2D g) {
             g.setColor(hover ? CARD_HOVER : CARD_BG);
-            g.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), ARC, ARC);
             g.setColor(new Color(255, 255, 255, hover ? 70 : 22));
-            g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+            g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
         }
 
         static void centered(Graphics2D g, String text, int y, int width) {
             var fm = g.getFontMetrics();
             String t = text;
-            if (fm.stringWidth(t) > width - 16) {
-                while (t.length() > 1 && fm.stringWidth(t + "…") > width - 16) t = t.substring(0, t.length() - 1);
+            if (fm.stringWidth(t) > width - 64) {
+                while (t.length() > 1 && fm.stringWidth(t + "…") > width - 64) t = t.substring(0, t.length() - 1);
                 t += "…";
             }
             g.drawString(t, (width - fm.stringWidth(t)) / 2, y);
         }
     }
 
+    /** El logo arriba, centrado, y debajo el nombre. */
     private final class InstanceCard extends Card {
+        private static final int LOGO_W = 400, LOGO_H = 108;
         private final Instance inst;
 
         InstanceCard(Instance inst) {
+            super(228);
             this.inst = inst;
-            setToolTipText(inst.name);
+            setToolTipText(inst.name + " · " + inst.mcVersion + " · " + inst.loader.display());
             setComponentPopupMenu(instanceMenu(inst, true));
         }
 
@@ -498,31 +522,32 @@ public class MainWindow extends JFrame {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             paintBg(g);
-            Icon ic = icons.get(inst, 104);
-            ic.paintIcon(this, g, (getWidth() - 104) / 2, 20);
+            Icon ic = icons.logo(inst, LOGO_W, LOGO_H);
+            ic.paintIcon(this, g, (getWidth() - ic.getIconWidth()) / 2, 22 + (LOGO_H - ic.getIconHeight()) / 2);
             g.setColor(new Color(0xF5F5F7));
-            g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 15f));
-            centered(g, inst.name, 150, getWidth());
-            g.setColor(MUTED);
-            g.setFont(UIManager.getFont("Label.font").deriveFont(12f));
-            centered(g, inst.mcVersion + " · " + inst.loader.display(), 174, getWidth());
+            g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 24f));
+            centered(g, inst.name, 188, getWidth());
             if (inst.hidden) {
                 // Solo la ven los administradores.
                 g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 10.5f));
                 var fm = g.getFontMetrics();
                 int w = fm.stringWidth("OCULTA") + 16;
                 g.setColor(new Color(0x15151A));
-                g.fillRoundRect(getWidth() - w - 10, 10, w, 20, 20, 20);
+                int x = getWidth() - w - 28;
+                g.fillRoundRect(x, 24, w, 20, 20, 20);
                 g.setColor(WARN);
-                g.drawRoundRect(getWidth() - w - 10, 10, w - 1, 19, 20, 20);
-                g.drawString("OCULTA", getWidth() - w - 2, 10 + (20 - fm.getHeight()) / 2 + fm.getAscent());
+                g.drawRoundRect(x, 24, w - 1, 19, 20, 20);
+                g.drawString("OCULTA", x + 8, 24 + (20 - fm.getHeight()) / 2 + fm.getAscent());
             }
             g.dispose();
         }
     }
 
     private final class NewCard extends Card {
-        NewCard() { setToolTipText("Crear una instancia nueva"); }
+        NewCard() {
+            super(96);
+            setToolTipText("Crear una instancia nueva");
+        }
 
         @Override void clicked() { openEditor(null); }
 
@@ -531,14 +556,16 @@ public class MainWindow extends JFrame {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setColor(hover ? CARD_HOVER : new Color(0, 0, 0, 90));
-            g.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), ARC, ARC);
             g.setColor(new Color(255, 255, 255, hover ? 110 : 60));
             g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{7f, 6f}, 0f));
-            g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 18, 18);
-            new VIcon(VIcon.Kind.PLUS, 40, MUTED).paintIcon(this, g, (getWidth() - 40) / 2, 52);
+            g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, ARC, ARC);
             g.setColor(MUTED);
-            g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 14f));
-            centered(g, "Nueva instancia", 150, getWidth());
+            g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 15f));
+            var fm = g.getFontMetrics();
+            int x = (getWidth() - 34 - fm.stringWidth("Nueva instancia")) / 2;
+            new VIcon(VIcon.Kind.PLUS, 24, MUTED).paintIcon(this, g, x, (getHeight() - 24) / 2);
+            g.drawString("Nueva instancia", x + 34, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
             g.dispose();
         }
     }
@@ -644,202 +671,174 @@ public class MainWindow extends JFrame {
     static final Color PAGE_BG = new Color(0x000000);
 
     private JComponent buildInstancePage() {
-        hero.setLayout(new BorderLayout());
-
-        // Arriba a la derecha: editar y ajustes
+        // Arriba a la derecha: lo de administrar y, en «···», el resto de opciones de la instancia
         JPanel top = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         top.setOpaque(false);
         top.setBorder(BorderFactory.createEmptyBorder(8, 16, 0, 12));
-        ((Theme.GlowButton) editBtn).padding(7, 14);
-        ((Theme.GlowButton) instSettingsBtn).padding(7, 14);
+        for (JButton b : new JButton[]{deleteBtn, hideBtn, editBtn, moreBtn}) {
+            ((Theme.GlowButton) b).padding(7, 14);
+            top.add(b);
+        }
         editBtn.addActionListener(e -> { if (current != null) openEditor(current); });
         editBtn.setVisible(canEdit());
-        ((Theme.GlowButton) hideBtn).padding(7, 14);
         hideBtn.setVisible(false);
         hideBtn.addActionListener(e -> { if (current != null) toggleHidden(current); });
-        ((Theme.GlowButton) deleteBtn).padding(7, 14);
         deleteBtn.setIcon(new VIcon(VIcon.Kind.TRASH, 14, Theme.RED));
         deleteBtn.setToolTipText("Eliminar esta instancia para todos");
         deleteBtn.setVisible(canEdit());
         deleteBtn.addActionListener(e -> { if (current != null) deleteInstance(current); });
-        instSettingsBtn.setIcon(new VIcon(VIcon.Kind.GEAR, 16));
-        instSettingsBtn.setToolTipText("RAM, argumentos de Java y resolución de esta instancia");
-        instSettingsBtn.addActionListener(e -> openInstanceSettings());
-        top.add(deleteBtn);
-        top.add(hideBtn);
-        top.add(editBtn);
-        top.add(instSettingsBtn);
-        hero.add(top, BorderLayout.NORTH);
+        moreBtn.setIcon(new VIcon(VIcon.Kind.MORE, 18));
+        moreBtn.setToolTipText("Ajustes, reparar y abrir la carpeta");
+        moreBtn.addActionListener(e -> {
+            if (current == null) return;
+            JPopupMenu menu = instanceMenu(current, false);
+            JMenuItem conf = new JMenuItem("Ajustes de la instancia...");
+            conf.addActionListener(x -> openInstanceSettings());
+            menu.insert(conf, 0);
+            menu.show(moreBtn, moreBtn.getWidth() - menu.getPreferredSize().width - 9, moreBtn.getHeight() - 6);
+        });
 
-        // Abajo a la izquierda: icono, nombre, botones, datos y carpeta
-        JPanel col = new JPanel();
-        col.setOpaque(false);
-        col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
-        // Los botones dejan un margen de 9 px para su brillo; el resto se desplaza igual para quedar alineado.
-        col.setBorder(BorderFactory.createEmptyBorder(0, 35, 25, 44));
+        // Abajo, centrado: el botón grande, la carpeta y los avisos
+        JPanel col = new Column();
+        col.setBorder(BorderFactory.createEmptyBorder(0, 24, 14, 24));
 
-        Ui.style(pageName, "font: +24 bold; foreground: #F5F5F7");
-        Ui.style(pageDesc, "foreground: #B8B8C0");
-        Ui.style(pageSubtitle, "foreground: #9A9AA3");
-        Ui.style(contentLabel, "foreground: #9A9AA3");
-        Ui.style(pageStatus, "foreground: #4ADE9B");
-
-        Ui.style(mainBtn, "font: +5 bold; iconTextGap: 12");
-        mainBtn.setPreferredSize(new Dimension(230 + 18, 58 + 18));
-        mainBtn.setFocusable(false);
-        mainBtn.addActionListener(e -> onMainButton());
-        Ui.style(repairBtn, "font: +1 bold");
-        repairBtn.setPreferredSize(new Dimension(120 + 18, 58 + 18));
-        repairBtn.setFocusable(false);
-        repairBtn.setToolTipText("Vuelve a comprobar todos los archivos de la instancia");
-        repairBtn.addActionListener(e -> onInstall(true));
-        for (JButton b : new JButton[]{installedBtn, updateBtn}) {
-            Ui.style(b, "font: +2 bold");
-            b.setPreferredSize(new Dimension(170 + 18, 58 + 18));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        buttons.setOpaque(false);
+        for (JButton b : new JButton[]{mainBtn, installedBtn, updateBtn}) {
+            Ui.style(b, "font: +7 bold");
+            b.setPreferredSize(new Dimension(236 + 18, 64 + 18)); // 18: el margen del brillo
             b.setFocusable(false);
-            b.setVisible(false);
+            buttons.add(b);
         }
+        mainBtn.addActionListener(e -> onMainButton());
+        installedBtn.setVisible(false);
         installedBtn.setEnabled(false);
         installedBtn.setToolTipText("La instancia está al día con lo publicado");
+        updateBtn.setVisible(false);
         updateBtn.setToolTipText("Hay cambios nuevos en la instancia");
         updateBtn.addActionListener(e -> onInstall(false));
-        JPanel buttons = row(0, mainBtn, installedBtn, updateBtn, repairBtn);
-        JPanel meta = row(22, pageSubtitle, contentLabel, pageStatus);
 
+        Ui.style(browseBtn, "font: bold");
+        browseBtn.setFocusable(false);
+        browseBtn.addActionListener(e -> browseDir());
+
+        Ui.style(pageStatus, "foreground: #4ADE9B");
+        Ui.style(folderPath, "font: -1; foreground: #CFCFD6");
+        folderPath.setIcon(new VIcon(VIcon.Kind.FOLDER, 14, MUTED));
+        folderPath.setIconTextGap(7);
+        Ui.style(detectLabel, "font: -1");
+        Ui.style(pageSubtitle, "font: -1; foreground: #9A9AA3");
+        for (JComponent c : new JComponent[]{browseBtn, pageStatus, detectLabel, folderPath, pageSubtitle}) {
+            folderInfo.add(c);
+            if (c == browseBtn) folderInfo.add(Box.createVerticalStrut(4));
+        }
+
+        // Mientras se instala, el progreso ocupa el sitio de la carpeta.
         progress.setPreferredSize(new Dimension(360, 6));
-        Ui.style(progressLabel, "foreground: #9A9AA3; font: -1");
-        progressRow.setOpaque(false);
-        progressRow.setLayout(new BoxLayout(progressRow, BoxLayout.Y_AXIS));
-        progress.setAlignmentX(Component.LEFT_ALIGNMENT);
-        progress.setMaximumSize(new Dimension(360, 6));
-        progressLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        Ui.style(progressLabel, "foreground: #9A9AA3");
+        progressRow.add(Box.createVerticalStrut(10));
         progressRow.add(progress);
-        progressRow.add(Box.createVerticalStrut(6));
+        progressRow.add(Box.createVerticalStrut(8));
         progressRow.add(progressLabel);
         progressRow.setVisible(false);
 
-        // Carpeta de instalación
-        Ui.style(folderPath, "foreground: #CFCFD6");
-        folderPath.setIcon(new VIcon(VIcon.Kind.FOLDER, 16, new Color(0x9A9AA3)));
-        folderPath.setIconTextGap(8);
-        Ui.style(browseBtn, "font: -1 bold");
-        browseBtn.setFocusable(false);
-        browseBtn.addActionListener(e -> browseDir());
-        JPanel folder = row(12, browseBtn, folderPath);
-
-        Ui.style(detectLabel, "font: -1");
-        officialCheck.setOpaque(false);
-        officialCheck.setFocusable(false);
-        Ui.style(officialCheck, "font: -1; foreground: #B8B8C0");
-        officialCheck.addActionListener(e -> {
-            if (current == null) return;
-            settings.local(current.id).officialProfile = officialCheck.isSelected();
-            saveSettingsQuietly();
-        });
-
-        for (JComponent c : new JComponent[]{pageIcon, pageName, pageDesc, buttons, meta, progressRow, folder,
-                detectLabel, officialCheck}) {
-            c.setAlignmentX(Component.LEFT_ALIGNMENT);
-        }
-        for (JComponent c : new JComponent[]{pageIcon, pageName, pageDesc, meta, progressRow, detectLabel, officialCheck}) {
-            indent(c, 9);
-        }
-        indent(folder, 9 - ((Theme.GlowButton) browseBtn).halo());
-        col.add(pageIcon);
-        col.add(Box.createVerticalStrut(22));
-        col.add(pageName);
-        col.add(Box.createVerticalStrut(6));
-        col.add(pageDesc);
-        col.add(Box.createVerticalStrut(13));
-        col.add(buttons);
-        col.add(Box.createVerticalStrut(7));
-        col.add(meta);
-        col.add(Box.createVerticalStrut(12));
-        col.add(progressRow);
-        col.add(Box.createVerticalStrut(9));
-        col.add(folder);
-        col.add(Box.createVerticalStrut(3));
-        col.add(detectLabel);
-        col.add(Box.createVerticalStrut(4));
-        col.add(officialCheck);
-        hero.add(col, BorderLayout.SOUTH);
+        for (JComponent c : new JComponent[]{buttons, folderInfo, progressRow}) col.add(c);
+        hero.build(top, col);
         return hero;
     }
 
-    /** Fila horizontal alineada a la izquierda que no se estira. */
-    private static JPanel row(int gap, JComponent... items) {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)) {
-            @Override public Dimension getMaximumSize() { return getPreferredSize(); }
-        };
-        p.setOpaque(false);
-        for (int i = 0; i < items.length; i++) {
-            if (i > 0) p.add(Box.createHorizontalStrut(gap));
-            p.add(items[i]);
+    /** Columna centrada. BoxLayout redondea la alineación y deja los textos unos píxeles a un lado. */
+    private static final class Column extends JPanel {
+        Column() {
+            super(null);
+            setOpaque(false);
         }
-        return p;
-    }
 
-    /** Desplaza un componente a la derecha sin quitarle su borde. */
-    private static void indent(JComponent c, int left) {
-        c.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(0, left, 0, 0), c.getBorder()));
-    }
-
-    /** Icono redondeado con borde, como en la portada. */
-    private static Icon framed(Icon inner) {
-        int pad = 6, size = inner.getIconWidth() + pad * 2;
-        return new Icon() {
-            @Override public void paintIcon(Component c, Graphics g0, int x, int y) {
-                Graphics2D g = (Graphics2D) g0.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(new Color(0x0E0E12));
-                g.fillRoundRect(x, y, size, size, 16, 16);
-                g.setColor(new Color(0x3A3A42));
-                g.drawRoundRect(x, y, size - 1, size - 1, 16, 16);
-                inner.paintIcon(c, g, x + pad, y + pad);
-                g.dispose();
+        @Override public void doLayout() {
+            java.awt.Insets in = getInsets();
+            int y = in.top, room = getWidth() - in.left - in.right;
+            for (Component c : getComponents()) {
+                if (!c.isVisible()) continue;
+                Dimension d = c.getPreferredSize();
+                int w = Math.min(room, d.width);
+                c.setBounds(in.left + (room - w) / 2, y, w, d.height);
+                y += d.height;
             }
-            @Override public int getIconWidth() { return size; }
-            @Override public int getIconHeight() { return size; }
-        };
+        }
+
+        @Override public Dimension getPreferredSize() {
+            java.awt.Insets in = getInsets();
+            int w = 0, h = 0;
+            for (Component c : getComponents()) {
+                if (!c.isVisible()) continue;
+                Dimension d = c.getPreferredSize();
+                w = Math.max(w, d.width);
+                h += d.height;
+            }
+            return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
+        }
     }
 
-    /** Cuadradito de estado delante del texto del botón principal. */
-    private static Icon dot(Color color) {
-        return new Icon() {
-            @Override public void paintIcon(Component c, Graphics g, int x, int y) {
-                g.setColor(color);
-                g.fillRect(x, y, 10, 10);
-            }
-            @Override public int getIconWidth() { return 10; }
-            @Override public int getIconHeight() { return 10; }
-        };
+    /** Durante una tarea se ve el progreso; el resto del tiempo, la carpeta y los avisos. */
+    private void showProgress(boolean on) {
+        progressRow.setVisible(on);
+        folderInfo.setVisible(!on);
+        hero.revalidate();
+        hero.repaint();
     }
 
     /**
-     * Portada de la instancia: la imagen de fondo de la instancia, o si no tiene, su icono
-     * en grande y pixelado a la derecha; con degradado oscuro hacia la izquierda y hacia abajo.
+     * Página de la instancia: arriba, el fondo a todo el ancho, que aparece y desaparece con un degradado, con el logo
+     * en el centro; abajo, los botones.
      */
     private final class Hero extends JPanel {
+        private Instance inst;
         private BufferedImage banner;
-        private BufferedImage pixels;
+        /** Sin imagen de fondo: los colores del icono en unos pocos puntos, para el mosaico. */
+        private BufferedImage tones;
         private long seed;
         private String key;
 
         private BufferedImage layer;
         private String layerKey;
+        private JComponent top, bottom;
+        /** Alto de la parte de arriba (el fondo con el logo). */
+        private int split;
+        private final java.awt.Rectangle logoArea = new java.awt.Rectangle();
 
         Hero() {
+            super(null);
             setOpaque(false);
+            javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
         }
 
-        void setInstance(Instance inst) {
-            String k = inst.id + ":" + inst.updatedAt;
+        void build(JComponent top, JComponent bottom) {
+            this.top = top;
+            this.bottom = bottom;
+            add(top);
+            add(bottom);
+        }
+
+        @Override public void doLayout() {
+            int w = getWidth(), h = getHeight(), need = bottom.getPreferredSize().height;
+            top.setBounds(0, 0, w, top.getPreferredSize().height);
+            int s = Math.max(120, Math.min(Math.round(h * 0.667f), h - need));
+            if (s != split) {
+                split = s;
+                repaint();
+            }
+            bottom.setBounds(0, split, w, Math.max(need, h - split));
+        }
+
+        void setInstance(Instance i) {
+            inst = i;
+            String k = i.id + ":" + i.updatedAt;
             if (k.equals(key)) return;
             key = k;
-            seed = inst.id.hashCode();
+            seed = i.id.hashCode();
             banner = null;
-            pixels = null;
-            Path bannerFile = repo.bannerFile(inst);
+            tones = null;
+            Path bannerFile = repo.bannerFile(i);
             if (bannerFile != null) {
                 try {
                     banner = javax.imageio.ImageIO.read(bannerFile.toFile());
@@ -847,104 +846,81 @@ public class MainWindow extends JFrame {
                     // se usa el fondo generado
                 }
             }
-            if (banner == null) pixels = pixelate(inst, 16);
+            if (banner == null) tones = mclauncher.util.IconImages.tones(i.id, i.name, repo.iconFile(i), 7, 4);
             repaint();
         }
 
-        /** El icono reducido a n×n píxeles (se dibuja ampliado sin suavizado). */
-        private BufferedImage pixelate(Instance inst, int n) {
-            BufferedImage src = mclauncher.util.IconImages.render(inst.id, inst.name, repo.iconFile(inst), 128);
-            BufferedImage out = new BufferedImage(n, n, BufferedImage.TYPE_INT_ARGB);
-            int cell = src.getWidth() / n;
-            for (int y = 0; y < n; y++) {
-                for (int x = 0; x < n; x++) {
-                    long r = 0, gg = 0, b = 0, a = 0;
-                    for (int yy = 0; yy < cell; yy++) {
-                        for (int xx = 0; xx < cell; xx++) {
-                            int p = src.getRGB(x * cell + xx, y * cell + yy);
-                            int al = p >>> 24;
-                            a += al;
-                            r += ((p >> 16) & 255) * al;
-                            gg += ((p >> 8) & 255) * al;
-                            b += (p & 255) * al;
-                        }
-                    }
-                    if (a == 0) continue;
-                    int cnt = cell * cell;
-                    out.setRGB(x, y, ((int) (a / cnt) << 24) | ((int) (r / a) << 16) | ((int) (gg / a) << 8) | (int) (b / a));
-                }
-            }
-            return out;
+        /** Lo que no cabe en la página: nombre, versión y descripción, al dejar el ratón sobre el logo. */
+        @Override public String getToolTipText(MouseEvent e) {
+            if (inst == null || !logoArea.contains(e.getPoint())) return null;
+            String desc = inst.description == null || inst.description.isBlank() ? "" : "<br>" + escape(inst.description).replace("\n", "<br>");
+            return "<html><div style='width:300px'><b>" + escape(inst.name) + "</b>" + desc + "</div></html>";
         }
 
         @Override protected void paintComponent(Graphics g0) {
-            int w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            String lk = key + ":" + w + "x" + h;
+            int w = getWidth();
+            if (w <= 0 || split <= 0 || inst == null) return;
+            String lk = key + ":" + w + "x" + split;
             if (!lk.equals(layerKey)) {
-                layer = renderLayer(w, h);
+                layer = renderLayer(w, split);
                 layerKey = lk;
             }
             if (layer != null) g0.drawImage(layer, 0, 0, null);
+
+            // El logo. Si no es un título horizontal, debajo va el nombre: el icono solo no dice qué instancia es.
+            int maxW = Math.max(300, Math.min(380, (int) (w * 0.42))) / 20 * 20, maxH = Math.max(80, Math.min(150, (int) (split * 0.34))) / 10 * 10;
+            Icon ic = icons.logo(inst, maxW, maxH);
+            boolean named = ic.getIconWidth() < ic.getIconHeight() * 3 / 2;
+            int x = (w - ic.getIconWidth()) / 2, y = Math.round(split * 0.53f) - (ic.getIconHeight() + (named ? 40 : 0)) / 2;
+            ic.paintIcon(this, g0, x, y);
+            logoArea.setBounds(x, y, ic.getIconWidth(), ic.getIconHeight());
+            if (!named) return;
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setFont(UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 26f));
+            int ty = y + ic.getIconHeight() + 36;
+            g.setColor(new Color(0, 0, 0, 150));
+            for (int d = 1; d <= 2; d++) Card.centered(g, inst.name, ty + d, w);
+            g.setColor(new Color(0xF5F5F7));
+            Card.centered(g, inst.name, ty, w);
+            g.dispose();
         }
 
-        /**
-         * Pinta la imagen de fondo (o el icono pixelado) una sola vez en una capa transparente que se
-         * desvanece hacia la izquierda y hacia abajo, para que detrás se vean las estrellas.
-         */
+        /** Pinta el fondo una sola vez en una capa que se desvanece arriba y abajo; detrás se ven las estrellas. */
         private BufferedImage renderLayer(int w, int h) {
-            if (banner == null && pixels == null) return null;
             java.awt.GraphicsConfiguration gc = getGraphicsConfiguration();
             BufferedImage img = gc != null ? gc.createCompatibleImage(w, h, java.awt.Transparency.TRANSLUCENT)
                     : new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB_PRE);
             Graphics2D g = img.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             if (banner != null) {
-                // Cubre todo el panel, recortando lo que sobre.
+                // Cubre todo el ancho, recortando lo que sobre.
                 double s = Math.max((double) w / banner.getWidth(), (double) h / banner.getHeight());
                 int bw = (int) Math.ceil(banner.getWidth() * s), bh = (int) Math.ceil(banner.getHeight() * s);
-                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                g.drawImage(banner, (w - bw) / 2 + (int) (w * 0.12), (h - bh) / 2, bw, bh, null);
+                g.drawImage(banner, (w - bw) / 2, (h - bh) / 2, bw, bh, null);
             } else {
-                int size = (int) (h * 1.08);
-                int cell = Math.max(1, size / pixels.getWidth());
-                size = cell * pixels.getWidth();
-                int ox = w - (int) (size * 0.8), oy = (h - size) / 2 - cell;
+                // Mosaico de cuadros con los colores del icono, más apagado que él para que el logo destaque.
+                int cell = Math.max(16, h / 13), cols = w / cell + 1, rows = h / cell + 1;
+                BufferedImage map = new BufferedImage(cols, rows, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D mg = map.createGraphics();
+                mg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                mg.drawImage(tones, 0, 0, cols, rows, null);
+                mg.dispose();
                 java.util.Random rnd = new java.util.Random(seed);
-                // Rejilla tenue de fondo
-                for (int y = oy - cell * 6; y < h; y += cell) {
-                    for (int x = ox - cell * 12; x < w; x += cell) {
-                        int alpha = rnd.nextInt(14);
-                        if (alpha < 4) continue;
-                        g.setColor(new Color(255, 255, 255, alpha));
-                        g.fillRect(x + 1, y + 1, cell - 2, cell - 2);
-                    }
-                }
-                // Icono pixelado
-                for (int y = 0; y < pixels.getHeight(); y++) {
-                    for (int x = 0; x < pixels.getWidth(); x++) {
-                        int p = pixels.getRGB(x, y);
-                        if ((p >>> 24) < 20) continue;
-                        Color col = new Color(p, true);
-                        float jitter = 0.85f + rnd.nextFloat() * 0.3f;
-                        g.setColor(new Color(Math.min(255, (int) (col.getRed() * jitter)),
-                                Math.min(255, (int) (col.getGreen() * jitter)),
-                                Math.min(255, (int) (col.getBlue() * jitter)), (int) (col.getAlpha() * 0.7f)));
-                        g.fillRect(ox + x * cell + 1, oy + y * cell + 1, cell - 2, cell - 2);
-                        if (rnd.nextInt(9) == 0) {
-                            g.setColor(new Color(255, 255, 255, 40));
-                            int d = cell / 3;
-                            g.fillRect(ox + x * cell + d, oy + y * cell + d, d, d);
-                        }
+                g.setColor(new Color(0x0B0B0F));
+                g.fillRect(0, 0, w, h);
+                for (int y = 0; y < rows; y++) {
+                    for (int x = 0; x < cols; x++) {
+                        Color c = new Color(map.getRGB(x, y));
+                        float k = 0.36f + rnd.nextFloat() * 0.2f;
+                        g.setColor(new Color((int) (c.getRed() * k), (int) (c.getGreen() * k), (int) (c.getBlue() * k)));
+                        g.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
                     }
                 }
             }
-            // Máscaras: se desvanece hacia la izquierda, abajo y un poco arriba.
             g.setComposite(java.awt.AlphaComposite.DstIn);
-            g.setPaint(new java.awt.LinearGradientPaint(0, 0, w, 0, new float[]{0f, 0.42f, 0.55f, 0.72f, 0.9f, 1f},
-                    new Color[]{mask(0), mask(0), mask(28), mask(140), mask(225), mask(255)}));
-            g.fillRect(0, 0, w, h);
-            g.setPaint(new java.awt.LinearGradientPaint(0, 0, 0, h, new float[]{0f, 0.14f, 0.5f, 1f},
-                    new Color[]{mask(120), mask(255), mask(255), mask(40)}));
+            g.setPaint(new java.awt.LinearGradientPaint(0, 0, 0, h, new float[]{0f, 0.36f, 0.68f, 1f},
+                    new Color[]{mask(0), mask(255), mask(255), mask(0)}));
             g.fillRect(0, 0, w, h);
             g.dispose();
             return img;
@@ -1111,7 +1087,7 @@ public class MainWindow extends JFrame {
         current = inst;
         if (!busy) {
             progressLabel.setText(" ");
-            progressRow.setVisible(false);
+            showProgress(false);
         }
         refreshPage();
         cards.show(center, "instance");
@@ -1122,63 +1098,58 @@ public class MainWindow extends JFrame {
         Instance inst = current;
         if (inst == null) return;
         hero.setInstance(inst);
-        pageIcon.setIcon(framed(icons.get(inst, 68)));
-        pageName.setText(inst.name);
-        pageSubtitle.setText("Minecraft " + inst.mcVersion + " con " + inst.loaderLabel());
-        if (inst.loader == mclauncher.model.LoaderType.VANILLA) pageSubtitle.setText("Minecraft " + inst.mcVersion);
+        String size = contentSummary(inst);
+        pageSubtitle.setText("Minecraft " + inst.mcVersion + (inst.loader == mclauncher.model.LoaderType.VANILLA ? "" : " con " + inst.loaderLabel())
+                + (size.isEmpty() ? "" : "  ·  " + size));
         hideBtn.setVisible(canEdit() && published != null);
         deleteBtn.setVisible(canEdit());
         hideBtn.setText(inst.hidden ? "Publicar" : "Ocultar");
         hideBtn.setToolTipText(inst.hidden ? "Ahora solo la ven los administradores: publicarla para todos los jugadores"
                 : "Que solo la vean los administradores hasta que la publiques");
-        String desc = inst.description == null || inst.description.isBlank() ? "" : inst.description;
-        pageDesc.setText(desc.isEmpty() ? "" : "<html><div style='width:520px'>"
-                + escape(desc).replace("\n", "<br>") + "</div></html>");
-        pageDesc.setVisible(!desc.isEmpty());
-        contentLabel.setText(contentSummary(inst));
 
         Settings.LocalInstance local = settings.local(inst.id);
         String dir = local.gameDir == null ? "" : local.gameDir;
-        folderPath.setText(dir.isBlank() ? "Sin carpeta de instalación" : shorten(dir, 70));
-        folderPath.setToolTipText(dir.isBlank() ? null : dir);
+        folderPath.setText(shorten(dir, 90));
+        folderPath.setToolTipText(dir);
+        folderPath.setVisible(!dir.isBlank());
         browseBtn.setText(dir.isBlank() ? "Elegir carpeta" : "Cambiar carpeta");
 
         // Qué launcher es la carpeta y si coincide con la instancia
         mclauncher.install.TargetDetector.Target target = dir.isBlank() ? null : detect(dir);
         List<String> problems = target == null ? List.of() : mclauncher.install.TargetDetector.problems(target, inst);
         if (target == null) {
-            detectLabel.setText("<html><div style='width:560px'>Elige la carpeta de tu instancia de <b>Minecraft "
-                    + escape(inst.mcVersion) + "</b>"
-                    + (inst.loader == mclauncher.model.LoaderType.VANILLA ? "" : " con <b>" + escape(inst.loaderLabel()) + "</b>")
-                    + " (la que tiene mods, config, resourcepacks...). Solo se copian los archivos: "
-                    + "el juego lo abres desde tu launcher.</div></html>");
-            detectLabel.setForeground(new Color(0x9A9AA3));
+            detectLabel.setText("<html><div style='text-align:center'>Elige la carpeta de tu instancia (la que tiene mods, config, resourcepacks...).<br>"
+                    + "Solo se copian los archivos: el juego lo abres desde tu launcher.</div></html>");
+            detectLabel.setForeground(MUTED);
+            detectLabel.setVisible(true);
         } else {
             // Solo se mira cómo está organizada la carpeta: Minecraft y el loader no se instalan ni se comprueban.
             List<String> found = mclauncher.install.GameFolder.found(Path.of(dir));
-            String layout = found.isEmpty()
-                    ? "No se ven carpetas de Minecraft aquí (mods, config...): se crearán al instalar."
-                    : "Carpeta de Minecraft detectada: " + String.join(", ", found) + ".";
-            String who = target.launcher().startsWith("Carpeta propia") ? "" : " (" + target.describe() + ")";
-            detectLabel.setText("<html><div style='width:560px'>" + escape(layout + who)
-                    + (problems.isEmpty() ? "" : "<br>Atención: " + escape(String.join(" ", problems))) + "</div></html>");
-            detectLabel.setForeground(problems.isEmpty() && !found.isEmpty() ? new Color(0x9A9AA3) : WARN);
+            List<String> notes = new ArrayList<>();
+            if (found.isEmpty()) notes.add("No se ven carpetas de Minecraft aquí (mods, config...): se crearán al instalar.");
+            if (!problems.isEmpty()) notes.add("Atención: " + String.join(" ", problems));
+            // Si todo está bien no se dice nada: la carpeta detectada sale al dejar el ratón sobre la ruta.
+            detectLabel.setText("<html><div style='width:460px; text-align:center'>" + escape(String.join("\n", notes)).replace("\n", "<br>") + "</div></html>");
+            detectLabel.setForeground(WARN);
+            detectLabel.setVisible(!notes.isEmpty());
+            if (!target.launcher().startsWith("Carpeta propia")) {
+                folderPath.setToolTipText("<html>" + escape(dir) + "<br>" + escape(target.describe()) + "</html>");
+            }
         }
-        officialCheck.setVisible(false);
 
         boolean installed = InstanceInstaller.isInstalled(inst, settings);
         boolean needs = InstanceInstaller.needsInstall(inst, settings);
         if (!busy) {
             if (dir.isBlank()) setStatus("", MUTED);
-            else if (!installed) setStatus("Lista para instalar", MUTED);
+            else if (!installed) setStatus("", MUTED);
             else if (local.installedPackVersion < inst.packVersion) setStatus("Hay una actualización: pulsa Actualizar", INFO);
             else if (needs) setStatus("Faltan o cambiaron archivos", WARN);
             else setStatus("Instalada. Abre Minecraft desde tu launcher.", new Color(0x4ADE9B));
         }
         boolean done = installed && !needs;
         boolean update = installed && local.installedPackVersion < inst.packVersion;
-        if (!installed) mainBtn.setText("Instalar");
-        else mainBtn.setText("Reparar");
+        if (!installed) mainBtn.setText("INSTALAR");
+        else mainBtn.setText("REPARAR");
         // Instalada: solo «✓ Instalado» o «Actualizar» (no hay JUGAR: el juego se abre desde el launcher del jugador).
         mainBtn.setVisible(!installed || (needs && !update));
         mainBtn.setIcon(null);
@@ -1193,14 +1164,11 @@ public class MainWindow extends JFrame {
         }
         mainBtn.setDisabledIcon(mainBtn.getIcon());
         mainBtn.setEnabled(!busy && !otherSession);
-        repairBtn.setEnabled(!busy && !dir.isBlank() && sessionDir == null);
-        repairBtn.setVisible(installed);
         boolean inSessionNow = sessionDir != null && inst.id.equals(sessionInstanceId);
         installedBtn.setVisible(installed && !needs && !inSessionNow);
         updateBtn.setVisible(update && !inSessionNow);
         updateBtn.setEnabled(!busy && sessionDir == null);
         browseBtn.setEnabled(!busy && !inSession);
-        officialCheck.setEnabled(!busy);
         editBtn.setEnabled(!busy);
         hideBtn.setEnabled(!busy);
         deleteBtn.setEnabled(!busy);
@@ -1228,6 +1196,7 @@ public class MainWindow extends JFrame {
     private void setStatus(String text, Color color) {
         pageStatus.setText(text);
         pageStatus.setForeground(color);
+        pageStatus.setVisible(!text.isBlank());
     }
 
     private void applyDir(String text) {
@@ -1536,7 +1505,7 @@ public class MainWindow extends JFrame {
         if (busy) return;
         busy = true;
         refreshPage();
-        progressRow.setVisible(true);
+        showProgress(true);
         progress.setIndeterminate(true);
         progressLabel.setText(title + "...");
         setStatus("", MUTED);
@@ -1574,7 +1543,7 @@ public class MainWindow extends JFrame {
                 boolean success = ok;
                 SwingUtilities.invokeLater(() -> {
                     busy = false;
-                    progressRow.setVisible(false);
+                    showProgress(false);
                     progressLabel.setText(" ");
                     String keep = pageStatus.getText();
                     Color keepColor = pageStatus.getForeground();

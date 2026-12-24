@@ -20,5 +20,11 @@ final class InstanceIcons {
         return cache.computeIfAbsent(key, k -> new ImageIcon(IconImages.render(inst.id, inst.name, repo.iconFile(inst), size)));
     }
 
+    /** Para las tarjetas del inicio (ver {@link IconImages#logo}). */
+    ImageIcon logo(Instance inst, int maxW, int maxH) {
+        String key = inst.id + ":logo" + maxW + "x" + maxH + ":" + inst.updatedAt + ":" + inst.name;
+        return cache.computeIfAbsent(key, k -> new ImageIcon(IconImages.logo(inst.id, inst.name, repo.iconFile(inst), maxW, maxH)));
+    }
+
     void clear() { cache.clear(); }
 }
